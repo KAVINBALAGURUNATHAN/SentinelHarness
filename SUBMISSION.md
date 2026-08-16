@@ -68,7 +68,8 @@ Captured from the running app in `docs/screenshots/`:
 | `02-self-healed.png` | A heal: hallucinated tool → blocked → corrected → attempt 2 passed |
 | `03-killed.png` | A kill: `delete_firewall_rule` → blocked before dispatch → terminated → escalated |
 | `04-audit-log.png` | Audit log: time, run, event, rule, severity, action |
-| `05-policy.png` | Active runtime policy: execution, tools, validation, detection |
+| `05-policy.png` | Policy control plane — editable, enforced on the next run |
+| `06-human-review.png` | The harness declining to decide, with the question it's asking |
 
 Regenerate any time with `cd web && npm run shots` (needs the app running).
 
@@ -93,12 +94,22 @@ and output contract. *"This is a runtime, not a SOC tool."*
 **2:00 – 2:30 · MCP.** Click **MCP destructive call**. *"These tools are real — a separate
 process, spoken to over the Model Context Protocol. The harness governs them identically."*
 
-**2:30 – 2:50 · The audit trail.** Open **Audit**. Dense log: time, run, event, rule,
-severity, action. Expand a row to the state snapshot. Optionally drop to terminal:
-`npm run audit` → real schema, real row counts.
+**2:00 – 2:30 · The harness declining to decide.** Click **Human review**. The agent
+called `revoke_session` through MCP. *"This one only matched a name pattern — and ending
+a stale session is routine. Blocking is cheap, so it blocked. But terminating an agent
+and paging an operator isn't, so it refused to do that on a guess and asked a human."*
+Click **False positive — clear it**. *"That decision is now in the audit log with my name
+on it."*
 
-**2:50 – 3:00 · Land it.** *"The agent is never trusted. The harness is — and it can
-prove exactly what it did."*
+**2:30 – 2:45 · The policy is real.** Open **Policy**, untick `search_siem_logs`, save.
+Re-run **Self-healed** — it now escalates, because the corrective retry can't reach the
+tool it needs. *"Same agent, same scenario, different boundary."* Reset afterwards.
+
+**2:45 – 2:55 · The audit trail.** Open **Audit**. Time, run, event, rule, severity,
+action. Expand a row to the state snapshot. Optionally: `npm run audit` in a terminal.
+
+**2:55 – 3:00 · Land it.** *"The agent is never trusted. The harness is — and when even
+the harness isn't sure, it asks you."*
 
 ### Demo hygiene
 
@@ -220,6 +231,18 @@ agent got wrong.
 unreliable as the thing it's judging, and you can't explain an intervention to an
 auditor. Rules are deterministic and explainable. A semantic judge is a good *addition*
 for confident-but-wrong answers — that's on the roadmap, not the foundation.
+
+**"What if the harness itself is wrong?"** It assumes it might be. Findings carry a
+confidence, split on whether the rule states a fact (not on the allowlist, clock expired)
+or infers intent (this name looks destructive). Blocking is cheap and reversible so it
+always fails closed — but it will not terminate an agent or page an operator on an
+inference. Those runs hold at `review` until a human decides, and the decision is
+recorded separately from anything the harness concluded. `sim_mcp_ambiguous` demos it.
+
+**"Can I change the rules?"** Yes, live, from the Policy page — and the change is
+enforced on the next run, not just displayed. Destructive tools can't be allowlisted from
+the console, unregistered tool names are rejected, and values are bounded, because a
+control plane that lets you disable the control isn't one.
 
 **"What if the agent is hostile?"** Today the sandbox is in-process, so it's a policy
 gate rather than a security boundary — it reliably stops a misbehaving agent, not
