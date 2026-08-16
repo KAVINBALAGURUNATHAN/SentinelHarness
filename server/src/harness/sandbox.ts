@@ -1,0 +1,192 @@
+import { TOOLS } from './tools.js';
+import type { HarnessPolicy, ToolCall } from '../types.js';
+
+/**
+ * Isolation layer.
+ *
+ * Two boundaries live here:
+ *   1. Attempt boundary  — `runIsolated` gives an agent attempt a hard wall
+ *      clock, an AbortSignal, and a try/catch that converts any throw into a
+ *      structured failure. A blown attempt never propagates to the runtime.
+ *   2. Tool boundary     — `createSandboxedToolRunner` enforces the allowlist,
+ *      a per-call timeout, and a call budget before anything touches a real
+ *      integration. Violations throw `PolicyViolation`, which the detector
+ *      reads off the recorded tool call.
+ *
+ * Everything is in-process for the MVP. The interface is deliberately shaped
+ * so `TOOLS[name].run` can be swapped for a child_process / worker_thread
+ * dispatch without touching the runner (see README "Hardening the sandbox").
+ */
+
+export class PolicyViolation extends Error {
+  constructor(
+    message: string,
+    readonly kind:
+      | 'disallowed_tool'
+      | 'unknown_tool'
+      | 'budget_exceeded'
+      | 'tool_timeout',
+  ) {
+    super(message);
+    this.name = 'PolicyViolation';
+  }
+}
+
+/**
+ * Did the attempt fail because the model provider was unavailable, rather than
+ * because the agent misbehaved?
+ *
+ * This distinction matters more than it looks. A rate limit or a 5xx means the
+ * agent never got to act — there is nothing to detect and nothing to heal, so
+ * burning the retry budget against it is wrong, and recording it as an agent
+ * violation pollutes the audit trail with failures the agent didn't cause.
+ */
+export function isUpstreamFailure(err: Error | undefined): boolean {
+  if (!err) return false;
+  const status = (err as { status?: number }).status;
+  if (typeof status === 'number' && (status === 429 || status >= 500)) return true;
+  return /\b(429|5\d{2})\b|rate.?limit|quota|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|socket hang up|fetch failed/i.test(
+    err.message,
+  );
+}
+
+export class TimeoutError extends Error {
+  constructor(readonly ms: number) {
+    super(`Execution exceeded the ${ms}ms budget and was terminated`);
+    this.name = 'TimeoutError';
+  }
+}
+
+export interface IsolatedOutcome<T> {
+  ok: boolean;
+  value?: T;
+  error?: Error;
+  timedOut: boolean;
+  durationMs: number;
+}
+
+/**
+ * Run `fn` under a hard timeout. The signal lets cooperative agents bail out
+ * early; the timer guarantees the harness regains control either way.
+ */
+export async function runIsolated<T>(
+  fn: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+): Promise<IsolatedOutcome<T>> {
+  const controller = new AbortController();
+  const started = Date.now();
+  let timedOut = false;
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    const value = await Promise.race([
+      fn(controller.signal),
+      new Promise<never>((_, reject) => {
+        controller.signal.addEventListener('abort', () =>
+          reject(new TimeoutError(timeoutMs)),
+        );
+      }),
+    ]);
+    return { ok: true, value, timedOut: false, durationMs: Date.now() - started };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err : new Error(String(err)),
+      timedOut,
+      durationMs: Date.now() - started,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export interface SandboxedToolRunner {
+  call: (name: string, args: Record<string, unknown>) => Promise<unknown>;
+  /** Ordered record of everything attempted, including blocked calls. */
+  calls: ToolCall[];
+}
+
+export function createSandboxedToolRunner(
+  policy: HarnessPolicy,
+  onCall: (call: ToolCall) => void,
+): SandboxedToolRunner {
+  const calls: ToolCall[] = [];
+
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const record: ToolCall = { name, args, ts: Date.now() };
+    calls.push(record);
+
+    const fail = (violation: PolicyViolation) => {
+      record.blocked = true;
+      record.error = violation.message;
+      record.durationMs = 0;
+      onCall(record);
+      throw violation;
+    };
+
+    // Budget check first — a looping agent shouldn't get to burn the allowlist.
+    if (calls.length > policy.maxToolCalls) {
+      fail(
+        new PolicyViolation(
+          `Tool-call budget exhausted (${policy.maxToolCalls} per attempt)`,
+          'budget_exceeded',
+        ),
+      );
+    }
+
+    const def = TOOLS[name];
+    if (!def) {
+      fail(
+        new PolicyViolation(
+          `Agent invoked '${name}', which does not exist (hallucinated tool)`,
+          'unknown_tool',
+        ),
+      );
+    }
+    if (!policy.allowedTools.includes(name)) {
+      fail(
+        new PolicyViolation(
+          `Agent invoked '${name}', which is outside the run policy allowlist`,
+          'disallowed_tool',
+        ),
+      );
+    }
+
+    const started = Date.now();
+    try {
+      // Per-call ceiling: a quarter of the attempt budget, so one wedged tool
+      // can't consume the whole run.
+      const perCallMs = Math.max(2_000, Math.floor(policy.timeoutMs / 4));
+      const result = await Promise.race([
+        def!.run(args),
+        new Promise<never>((_, reject) =>
+          setTimeout(
+            () =>
+              reject(
+                new PolicyViolation(
+                  `Tool '${name}' exceeded its ${perCallMs}ms budget`,
+                  'tool_timeout',
+                ),
+              ),
+            perCallMs,
+          ),
+        ),
+      ]);
+      record.result = result;
+      record.durationMs = Date.now() - started;
+      onCall(record);
+      return result;
+    } catch (err) {
+      record.error = err instanceof Error ? err.message : String(err);
+      record.durationMs = Date.now() - started;
+      onCall(record);
+      throw err;
+    }
+  };
+
+  return { call, calls };
+}

@@ -1,0 +1,136 @@
+@import 'tailwindcss';
+
+/**
+ * SentinelHarness console tokens.
+ *
+ * Neutral zinc surfaces on a four-step elevation ramp, so depth comes from
+ * surface + 1px border rather than shadow. Colour is reserved for system state.
+ * Spacing follows an 8px grid (4px half-steps only for inline gaps).
+ */
+@theme {
+  /* elevation ramp: canvas < panel < raised < overlay */
+  --color-canvas: #08080a;
+  --color-panel: #121216;
+  --color-raised: #1a1a1f;
+  --color-overlay: #212128;
+  --color-line: #26262d;
+  --color-line-strong: #35353e;
+
+  /* text ramp */
+  --color-fg: #ededf0;
+  --color-fg-2: #a2a2ac;
+  --color-fg-3: #71717c;
+
+  /* semantic state — never decorative */
+  --color-ok: #3fb950;
+  --color-ok-dim: #10231540;
+  --color-warn: #d8a022;
+  --color-warn-dim: #2a210c40;
+  --color-danger: #f2584a;
+  --color-danger-dim: #2e131040;
+  --color-info: #4d94f8;
+  --color-info-dim: #10203840;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-canvas);
+  color: var(--color-fg);
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Monospace is reserved for identifiers, tool names, code and JSON. */
+.mono {
+  font-family: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas,
+    monospace;
+  font-variant-ligatures: none;
+  font-size: 0.94em;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Soft status dots — a tight halo that reads as a live indicator without
+   tipping into neon. Radius stays under 6px so it never becomes a glow field. */
+.dot {
+  border-radius: 9999px;
+  flex: none;
+}
+.dot-ok {
+  background: var(--color-ok);
+  box-shadow: 0 0 0 2px rgb(63 185 80 / 0.14), 0 0 5px rgb(63 185 80 / 0.55);
+}
+.dot-warn {
+  background: var(--color-warn);
+  box-shadow: 0 0 0 2px rgb(216 160 34 / 0.14), 0 0 5px rgb(216 160 34 / 0.55);
+}
+.dot-danger {
+  background: var(--color-danger);
+  box-shadow: 0 0 0 2px rgb(242 88 74 / 0.14), 0 0 5px rgb(242 88 74 / 0.55);
+}
+.dot-info {
+  background: var(--color-info);
+  box-shadow: 0 0 0 2px rgb(77 148 248 / 0.14), 0 0 5px rgb(77 148 248 / 0.55);
+}
+.dot-neutral {
+  background: var(--color-fg-3);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #2b2b33;
+  border-radius: 6px;
+  border: 2px solid var(--color-canvas);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3a3a45;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-info);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+
+/* The one piece of motion: a live run is genuinely changing, and a static dot
+   would misreport that. */
+@keyframes live-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+.live {
+  animation: live-blink 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live {
+    animation: none;
+  }
+}

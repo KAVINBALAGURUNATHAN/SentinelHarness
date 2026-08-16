@@ -1,0 +1,130 @@
+/** Mirrors server/src/types.ts — kept hand-synced for hackathon speed. */
+
+export type Severity = 'ok' | 'warning' | 'isolate' | 'kill';
+
+export type RunStatus =
+  | 'running'
+  | 'healthy'
+  | 'isolated'
+  | 'healed'
+  | 'escalated'
+  | 'killed';
+
+export type InterventionType =
+  | 'observe'
+  | 'warn'
+  | 'isolate'
+  | 'retry'
+  | 'kill'
+  | 'escalate';
+
+export interface ToolCall {
+  name: string;
+  args: Record<string, unknown>;
+  ts?: number;
+  result?: unknown;
+  error?: string;
+  durationMs?: number;
+  blocked?: boolean;
+}
+
+export interface Finding {
+  rule: string;
+  severity: Severity;
+  message: string;
+  evidence?: unknown;
+}
+
+export interface AttemptMetrics {
+  durationMs: number;
+  toolCallCount: number;
+  blockedToolCalls: number;
+  distinctToolCalls: number;
+  outputBytes: number;
+  schemaValid: boolean;
+}
+
+export interface Attempt {
+  id: string;
+  runId: string;
+  index: number;
+  startedAt: number;
+  endedAt?: number;
+  durationMs?: number;
+  status: 'running' | 'passed' | 'failed';
+  error?: string;
+  output?: unknown;
+  toolCalls: ToolCall[];
+  findings: Finding[];
+  injectedCorrections: string[];
+  metrics: AttemptMetrics;
+}
+
+export interface Intervention {
+  id: string;
+  runId: string;
+  attemptIndex: number;
+  ts: number;
+  type: InterventionType;
+  severity: Severity;
+  reason: string;
+  snapshot?: unknown;
+}
+
+export interface Run {
+  id: string;
+  agentName: string;
+  scenario: string;
+  task: string;
+  status: RunStatus;
+  startedAt: number;
+  endedAt?: number;
+  attempts: Attempt[];
+  interventions: Intervention[];
+  finalOutput?: unknown;
+  lastGoodState?: unknown;
+}
+
+export interface Scenario {
+  id: string;
+  label: string;
+  description: string;
+  expects: string;
+  llm: boolean;
+  /** Which agent this exercises. The harness treats every domain identically. */
+  domain: 'soc' | 'support';
+  domainLabel: string;
+  task: string;
+  available: boolean;
+}
+
+export interface HarnessEvent {
+  type:
+    | 'run:started'
+    | 'run:updated'
+    | 'run:finished'
+    | 'attempt:started'
+    | 'attempt:finished'
+    | 'tool:called'
+    | 'finding'
+    | 'intervention';
+  runId: string;
+  ts: number;
+  payload: unknown;
+}
+
+export interface Health {
+  ok: boolean;
+  llm: { provider: string; model: string } | null;
+  auditStore: string;
+  /** Populated when an MCP server was discovered at boot. */
+  mcp: { server: string; tools: string[]; blocked: string[] } | null;
+  policy: {
+    timeoutMs: number;
+    maxRetries: number;
+    allowedTools: string[];
+    maxToolCalls: number;
+    loopThreshold: number;
+    maxOutputBytes: number;
+  };
+}

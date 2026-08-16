@@ -1,0 +1,9 @@
+# Normalize line endings so the repo is identical across Windows/macOS/Linux.
+* text=auto eol=lf
+
+# Windows-only launcher stays CRLF so PowerShell is happy.
+*.ps1 text eol=crlf
+
+# Binary assets
+*.png binary
+*.db binary

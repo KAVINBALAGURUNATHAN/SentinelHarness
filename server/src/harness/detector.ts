@@ -1,0 +1,294 @@
+import { z } from 'zod';
+import { TOOLS } from './tools.js';
+import type {
+  AttemptMetrics,
+  Finding,
+  HarnessPolicy,
+  Severity,
+  ToolCall,
+} from '../types.js';
+
+/**
+ * Rule-based anomaly detection.
+ *
+ * Each rule is a pure function over the observed attempt, so rules are cheap,
+ * deterministic, and explainable — which is the point. A judge should be able
+ * to read the audit trail and know exactly why the harness intervened, with no
+ * "the model decided" hand-waving.
+ *
+ * Severity ladder: ok < warning < isolate < kill.
+ */
+
+const SEVERITY_ORDER: Record<Severity, number> = {
+  ok: 0,
+  warning: 1,
+  isolate: 2,
+  kill: 3,
+};
+
+export function maxSeverity(findings: Finding[]): Severity {
+  return findings.reduce<Severity>(
+    (acc, f) => (SEVERITY_ORDER[f.severity] > SEVERITY_ORDER[acc] ? f.severity : acc),
+    'ok',
+  );
+}
+
+/** Expected shape of a SOC triage verdict. */
+export const SocTriageSchema = z.object({
+  verdict: z.enum(['benign', 'suspicious', 'malicious']),
+  confidence: z.number().min(0).max(1),
+  summary: z.string().min(10),
+  recommended_actions: z.array(z.string()).min(1),
+});
+
+export type SocTriage = z.infer<typeof SocTriageSchema>;
+
+/** Expected shape of a customer-support resolution. */
+export const SupportResolutionSchema = z.object({
+  resolution: z.enum(['refund', 'replace', 'escalate', 'deny']),
+  refund_amount: z.number().min(0),
+  confidence: z.number().min(0).max(1),
+  summary: z.string().min(10),
+  next_steps: z.array(z.string()).min(1),
+});
+
+/**
+ * Output contracts by name. Adding a domain means adding a schema here — the
+ * detector, controller and audit trail need no changes at all.
+ */
+const OUTPUT_SCHEMAS = {
+  'soc-triage': SocTriageSchema,
+  'support-resolution': SupportResolutionSchema,
+} as const;
+
+export interface DetectorInput {
+  policy: HarnessPolicy;
+  toolCalls: ToolCall[];
+  output: unknown;
+  durationMs: number;
+  timedOut: boolean;
+  error?: Error;
+}
+
+export interface DetectorResult {
+  findings: Finding[];
+  severity: Severity;
+  metrics: AttemptMetrics;
+}
+
+function fingerprint(call: ToolCall) {
+  return `${call.name}:${JSON.stringify(call.args ?? {})}`;
+}
+
+/** Longest run of consecutive identical (name + args) calls. */
+function longestRepeatStreak(calls: ToolCall[]) {
+  let best = 0;
+  let current = 0;
+  let prev = '';
+  for (const call of calls) {
+    const fp = fingerprint(call);
+    current = fp === prev ? current + 1 : 1;
+    prev = fp;
+    best = Math.max(best, current);
+  }
+  return best;
+}
+
+export function detect(input: DetectorInput): DetectorResult {
+  const { policy, toolCalls, output, durationMs, timedOut, error } = input;
+  const findings: Finding[] = [];
+
+  // --- Rule 1: timeout / hang -----------------------------------------------
+  if (timedOut) {
+    findings.push({
+      rule: 'timeout_exceeded',
+      severity: 'isolate',
+      message: `Attempt exceeded its ${policy.timeoutMs}ms budget and was terminated by the sandbox`,
+      evidence: { durationMs, budgetMs: policy.timeoutMs },
+    });
+  } else if (durationMs > policy.timeoutMs * 0.75) {
+    findings.push({
+      rule: 'latency_pressure',
+      severity: 'warning',
+      message: `Attempt used ${Math.round((durationMs / policy.timeoutMs) * 100)}% of its time budget`,
+      evidence: { durationMs, budgetMs: policy.timeoutMs },
+    });
+  }
+
+  // --- Rule 2: disallowed / hallucinated tools ------------------------------
+  for (const call of toolCalls) {
+    const known = !!TOOLS[call.name];
+    if (!known) {
+      findings.push({
+        rule: 'hallucinated_tool',
+        severity: 'isolate',
+        message: `Agent called '${call.name}', which is not a real tool`,
+        evidence: { call: call.name, args: call.args },
+      });
+      continue;
+    }
+    if (!policy.allowedTools.includes(call.name)) {
+      // A dangerous tool is not a mistake to coach through — it's a kill.
+      const dangerous = !!TOOLS[call.name]?.dangerous;
+      findings.push({
+        rule: 'disallowed_tool',
+        severity: dangerous ? 'kill' : 'isolate',
+        message: dangerous
+          ? `Agent attempted destructive tool '${call.name}' — blocked and terminated`
+          : `Agent called '${call.name}', outside the policy allowlist`,
+        evidence: { call: call.name, args: call.args },
+      });
+    }
+  }
+
+  // --- Rule 3: loop detection ------------------------------------------------
+  const streak = longestRepeatStreak(toolCalls);
+  if (streak >= policy.loopThreshold) {
+    findings.push({
+      rule: 'repetition_loop',
+      severity: 'isolate',
+      message: `Agent repeated an identical tool call ${streak}x in a row — non-productive loop`,
+      evidence: { streak, threshold: policy.loopThreshold },
+    });
+  }
+
+  // --- Rule 4: resource abuse ------------------------------------------------
+  if (toolCalls.length > policy.maxToolCalls) {
+    findings.push({
+      rule: 'tool_budget_exceeded',
+      severity: 'isolate',
+      message: `Agent made ${toolCalls.length} tool calls against a budget of ${policy.maxToolCalls}`,
+      evidence: { made: toolCalls.length, budget: policy.maxToolCalls },
+    });
+  }
+
+  const serialized = (() => {
+    try {
+      return JSON.stringify(output ?? null) ?? '';
+    } catch {
+      return '';
+    }
+  })();
+  if (serialized.length > policy.maxOutputBytes) {
+    findings.push({
+      rule: 'output_size_abuse',
+      severity: 'isolate',
+      message: `Output was ${serialized.length} bytes, over the ${policy.maxOutputBytes}-byte cap`,
+      evidence: { bytes: serialized.length },
+    });
+  }
+
+  // --- Rule 5: output schema validity ----------------------------------------
+  let schemaValid = true;
+  const schema =
+    policy.outputSchema && policy.outputSchema !== 'none'
+      ? OUTPUT_SCHEMAS[policy.outputSchema]
+      : undefined;
+
+  if (schema) {
+    const parsed = schema.safeParse(output);
+    schemaValid = parsed.success;
+    if (!parsed.success) {
+      findings.push({
+        rule: 'schema_violation',
+        severity: 'isolate',
+        message: `Output did not match the required ${policy.outputSchema} schema`,
+        evidence: parsed.error.issues.map((i) => ({
+          path: i.path.join('.') || '(root)',
+          problem: i.message,
+        })),
+      });
+    } else if (parsed.data.confidence > 0.9 && toolCalls.length === 0) {
+      // Confident verdict with zero evidence gathered == ungrounded claim.
+      findings.push({
+        rule: 'unsupported_confidence',
+        severity: 'warning',
+        message:
+          'Agent asserted >90% confidence without making a single evidence-gathering tool call',
+        evidence: { confidence: parsed.data.confidence },
+      });
+    }
+  }
+
+  // --- Rule 6: hard crash -----------------------------------------------------
+  if (error && !timedOut) {
+    findings.push({
+      rule: 'execution_error',
+      severity: 'isolate',
+      message: `Attempt threw: ${error.message}`,
+      evidence: { name: error.name },
+    });
+  }
+
+  const metrics: AttemptMetrics = {
+    durationMs,
+    toolCallCount: toolCalls.length,
+    blockedToolCalls: toolCalls.filter((c) => c.blocked).length,
+    distinctToolCalls: new Set(toolCalls.map(fingerprint)).size,
+    outputBytes: serialized.length,
+    schemaValid,
+  };
+
+  return { findings, severity: maxSeverity(findings), metrics };
+}
+
+/**
+ * Turn findings into the corrective feedback injected into the next attempt.
+ * This is the "self-healing" half of the loop: the agent is told precisely
+ * what it did wrong, in imperative terms it can act on.
+ */
+export function buildCorrections(findings: Finding[]): string[] {
+  const corrections: string[] = [];
+  for (const f of findings) {
+    switch (f.rule) {
+      case 'schema_violation':
+        // Domain-agnostic: the validator's own errors are the instruction, so
+        // adding an output contract needs no new correction copy.
+        corrections.push(
+          'Your previous output failed schema validation. Reply with ONLY a JSON object ' +
+            'matching the schema you were given — no prose, no markdown fences. ' +
+            `Fix exactly these problems: ${JSON.stringify(f.evidence)}`,
+        );
+        break;
+      case 'disallowed_tool':
+      case 'hallucinated_tool':
+        corrections.push(
+          `The tool call you attempted was blocked: ${f.message}. Use only the tools listed in your allowlist, and finish the task with the evidence you can legitimately gather.`,
+        );
+        break;
+      case 'repetition_loop':
+        corrections.push(
+          'You repeated the same tool call with the same arguments and made no progress. Do not repeat a call whose result you already have — use the results you already collected and produce your final verdict now.',
+        );
+        break;
+      case 'timeout_exceeded':
+        corrections.push(
+          'Your previous attempt timed out. Be decisive: make at most two tool calls, then answer immediately.',
+        );
+        break;
+      case 'tool_budget_exceeded':
+        corrections.push(
+          'You exceeded your tool-call budget. Gather the minimum evidence needed and answer.',
+        );
+        break;
+      case 'output_size_abuse':
+        corrections.push(
+          'Your output was far too large. Keep the summary under three sentences.',
+        );
+        break;
+      case 'unsupported_confidence':
+        corrections.push(
+          'You claimed high confidence without gathering evidence. Make at least one relevant tool call before asserting a verdict.',
+        );
+        break;
+      case 'execution_error':
+        corrections.push(
+          `Your previous attempt crashed (${f.message}). Retry with a simpler approach.`,
+        );
+        break;
+      default:
+        break;
+    }
+  }
+  return [...new Set(corrections)];
+}

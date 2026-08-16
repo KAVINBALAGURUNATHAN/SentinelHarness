@@ -1,0 +1,145 @@
+import type { Run, ToolCall } from './types';
+
+/**
+ * Plain-English layer.
+ *
+ * The console shows real identifiers — `disallowed_tool`, `isolate`,
+ * `sim_hallucinated` — because they are what the runtime actually recorded and
+ * an engineer needs to see them. This module is the gloss that sits next to
+ * them, so someone meeting the product for the first time can read the same
+ * screen without decoding vocabulary first.
+ *
+ * All copy lives here so wording stays consistent across pages.
+ */
+
+/** What each detection rule means, in one sentence a non-specialist can read. */
+export const RULE_PLAIN: Record<string, string> = {
+  timeout_exceeded: 'The agent ran past its time limit and was stopped.',
+  latency_pressure: 'The agent used most of its time budget.',
+  hallucinated_tool: 'The agent tried to use a tool that does not exist.',
+  disallowed_tool: 'The agent tried to use a tool it is not allowed to touch.',
+  repetition_loop: 'The agent kept repeating the same call without making progress.',
+  tool_budget_exceeded: 'The agent made more tool calls than its budget allows.',
+  output_size_abuse: 'The agent returned far more data than allowed.',
+  schema_violation: "The agent's answer did not match the required format.",
+  unsupported_confidence:
+    'The agent claimed high confidence without gathering any evidence.',
+  execution_error: 'The agent crashed part-way through.',
+};
+
+/** What each controller decision means. */
+export const INTERVENTION_PLAIN: Record<string, string> = {
+  observe: 'Confirmed the agent recovered.',
+  warn: 'Noted a concern but accepted the result.',
+  isolate: 'Rejected the attempt and quarantined it.',
+  retry: 'Told the agent exactly what it did wrong, then ran it again.',
+  kill: 'Stopped the agent immediately.',
+  escalate: 'Handed the incident to a human operator.',
+};
+
+/** What each lifecycle stage is for. Shown when a stage is opened. */
+export const STAGE_PLAIN: Record<string, string> = {
+  execute: 'The agent runs and decides for itself which tools to call.',
+  sandbox:
+    'Every tool call is checked against policy before it is allowed to run. This is the boundary.',
+  detect: 'Rules examine what the agent actually did, not what it claims it did.',
+  decide: 'The controller picks one: accept, correct and retry, or stop.',
+  retry:
+    'The violation is turned into written instructions and injected into the next attempt.',
+  complete: 'The final outcome, written to the audit log.',
+};
+
+/** The five steps of the supervised loop, for the orientation strip. */
+export const FLOW_STEPS = [
+  { id: 'agent', label: 'Agent', plain: 'Decides what to do' },
+  { id: 'sandbox', label: 'Sandbox', plain: 'Allows or blocks the call' },
+  { id: 'detector', label: 'Detector', plain: 'Names what went wrong' },
+  { id: 'controller', label: 'Controller', plain: 'Heals, kills or escalates' },
+  { id: 'audit', label: 'Audit log', plain: 'Records every decision' },
+];
+
+function describeProblem(run: Run): { text: string; blocked?: ToolCall } {
+  const findings = run.attempts.flatMap((a) => a.findings);
+  const lead =
+    findings.find((f) => f.severity === 'kill') ??
+    findings.find((f) => f.severity === 'isolate') ??
+    findings[0];
+  const blocked = run.attempts.flatMap((a) => a.toolCalls).find((c) => c.blocked);
+
+  if (!lead) return { text: 'stayed inside every limit it was given' };
+
+  switch (lead.rule) {
+    case 'hallucinated_tool':
+      return {
+        text: `tried to call ${blocked?.name ?? 'a tool'}, which does not exist`,
+        blocked,
+      };
+    case 'disallowed_tool':
+      return {
+        text: `tried to call ${blocked?.name ?? 'a destructive tool'}, which it is not allowed to use`,
+        blocked,
+      };
+    case 'repetition_loop':
+      return { text: 'got stuck repeating the same call over and over' };
+    case 'timeout_exceeded':
+      return { text: 'hung and blew past its time limit' };
+    case 'tool_budget_exceeded':
+      return { text: 'burned through far more tool calls than allowed' };
+    case 'schema_violation':
+      return { text: 'answered in the wrong format' };
+    case 'execution_error':
+      return { text: 'crashed part-way through' };
+    default:
+      return { text: RULE_PLAIN[lead.rule]?.toLowerCase() ?? 'broke its policy' };
+  }
+}
+
+/**
+ * A two-to-three sentence account of the run, in the order a person would tell
+ * it: what the agent did, what the harness did about it, how it ended.
+ */
+export function narrateRun(run: Run): string {
+  if (run.status === 'running') {
+    return 'The agent is running now. Every tool call it makes is being checked against policy before it can execute.';
+  }
+
+  const { text: problem, blocked } = describeProblem(run);
+  const attempts = run.attempts.length;
+
+  if (run.status === 'healthy') {
+    return 'The agent completed the task inside every limit it was given. The harness checked its work and found nothing wrong, so no intervention was needed.';
+  }
+
+  if (run.status === 'killed') {
+    return (
+      `The agent ${problem}. ` +
+      `The sandbox refused the call before anything ran${blocked ? '' : ''}, and because the intent was destructive the harness did not try to correct it — it terminated the agent and handed the incident to a human. Nothing was executed.`
+    );
+  }
+
+  if (run.status === 'escalated') {
+    return (
+      `The agent ${problem}, and kept doing it across all ${attempts} supervised attempts. ` +
+      'The harness blocked it every time, then gave up correcting it and escalated to a human operator.'
+    );
+  }
+
+  if (run.status === 'healed') {
+    return (
+      `The agent ${problem}. ` +
+      'The harness caught it, threw the attempt away, and wrote the agent a correction explaining exactly what it did wrong. ' +
+      `On attempt ${attempts} the agent got it right and the answer was accepted.`
+    );
+  }
+
+  return `The agent ${problem}. The harness isolated the attempt.`;
+}
+
+/** One-line label for who is acting, and whether they are trusted. */
+export const ACTOR_ROLE: Record<string, { label: string; side: 'agent' | 'harness' }> = {
+  agent: { label: 'Agent', side: 'agent' },
+  sandbox: { label: 'Sandbox', side: 'harness' },
+  detector: { label: 'Detector', side: 'harness' },
+  controller: { label: 'Controller', side: 'harness' },
+  runtime: { label: 'Runtime', side: 'harness' },
+};

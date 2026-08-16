@@ -1,0 +1,115 @@
+/**
+ * Dev-only visual check.
+ *   node shoot.mjs pages   — every page at three widths
+ *   node shoot.mjs run     — drives the Failure Lab and captures a live run
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import puppeteer from 'puppeteer-core';
+
+const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+// Port 5173 is a common default — another project may hold it. Override with
+// SENTINEL_URL so captures can never silently land on the wrong app.
+const BASE = process.env.SENTINEL_URL || 'http://localhost:5173';
+const OUT = path.resolve(process.argv[3] || '../.shots');
+const MODE = process.argv[2] || 'pages';
+fs.mkdirSync(OUT, { recursive: true });
+
+const wait = (page, ms) => page.evaluate((m) => new Promise((r) => setTimeout(r, m)), ms);
+
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: 'new',
+  args: ['--no-sandbox', '--disable-gpu', '--hide-scrollbars'],
+});
+
+/** Refuse to capture anything that isn't this console. */
+async function assertIsSentinel() {
+  const page = await browser.newPage();
+  try {
+    await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+    const title = await page.title();
+    if (!/sentinel/i.test(title)) {
+      throw new Error(
+        `${BASE} is serving "${title}", not SentinelHarness. ` +
+          `Start this app and set SENTINEL_URL to its port.`,
+      );
+    }
+    console.log(`target ok: ${BASE} — ${title}`);
+  } finally {
+    await page.close();
+  }
+}
+
+/** Click the Run button in the Failure Lab row whose text contains `label`. */
+async function clickRun(page, label) {
+  return page.evaluate((text) => {
+    // The lab is a list; other tables still use rows. Accept either.
+    const row = [...document.querySelectorAll('li, tr')].find(
+      (el) => el.textContent?.includes(text) && el.querySelector('button'),
+    );
+    const btn = row?.querySelector('button');
+    if (!btn) return false;
+    btn.click();
+    return true;
+  }, label);
+}
+
+try {
+  await assertIsSentinel();
+
+  if (MODE === 'pages') {
+    const PAGES = ['overview', 'runs', 'scenarios', 'audit', 'policy'];
+    // `main` is the scroll container, not the document, so fullPage captures
+    // nothing extra. Use a tall viewport instead to see a whole page at once.
+    const SIZES = [
+      { name: '1440', width: 1440, height: 2200 },
+      { name: '1280', width: 1280, height: 1400 },
+      { name: '1024', width: 1024, height: 1400 },
+    ];
+    for (const size of SIZES) {
+      const page = await browser.newPage();
+      await page.setViewport({ width: size.width, height: size.height });
+      for (const route of PAGES) {
+        // networkidle never fires: the console holds an open SSE stream.
+        await page.goto(`${BASE}/#/${route}`, { waitUntil: 'domcontentloaded' });
+        await wait(page, 900);
+        await page.screenshot({ path: path.join(OUT, `${size.name}-${route}.png`) });
+        console.log('wrote', `${size.name}-${route}.png`);
+      }
+      await page.close();
+    }
+  }
+
+  if (MODE === 'run') {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1440, height: 950 });
+    await page.goto(`${BASE}/#/overview`, { waitUntil: 'domcontentloaded' });
+    await wait(page, 1200);
+
+    for (const [label, tag, midMs] of [
+      ['Hallucinated tool', 'heal', 220],
+      ['Destructive tool', 'kill', 220],
+      // Hangs against a 4s budget — the only scenario slow enough to photograph
+      // the lifecycle mid-flight.
+      ['Hang / timeout', 'timeout', 1500],
+    ]) {
+      const ok = await clickRun(page, label);
+      console.log(`click "${label}":`, ok);
+      if (!ok) continue;
+
+      await wait(page, midMs);
+      await page.screenshot({ path: path.join(OUT, `live-${tag}-mid.png`) });
+
+      await wait(page, 9000);
+      await page.screenshot({
+        path: path.join(OUT, `live-${tag}-final.png`),
+        fullPage: true,
+      });
+      console.log('captured', tag);
+    }
+    await page.close();
+  }
+} finally {
+  await browser.close();
+}

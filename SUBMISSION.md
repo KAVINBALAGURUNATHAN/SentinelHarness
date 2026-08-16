@@ -1,0 +1,231 @@
+# SentinelHarness — Stage 1 submission pack
+
+The Great Agent Hackathon · Track 3, AI-native Enterprise (Open) · Freshworks + WIP
+
+**Submission deadline: 25 Aug 2026.** Shortlist 7 Sep. In-person 24-hour build 25–26 Sep.
+Stage 2 evolves *this* submission, so everything here is meant to be built on, not thrown away.
+
+---
+
+## The one-liner
+
+> Every enterprise is about to ship AI agents that take real actions.
+> Nobody has an answer for what happens when those agents are wrong.
+> **SentinelHarness is the runtime that does.**
+
+## The 30-second pitch
+
+AI agents are being handed real capability — they query systems, open tickets, move
+money, change firewall rules. Every demo shows the happy path.
+
+The failure nobody demos is the agent being *wrong*: it loops, it invents a tool that
+doesn't exist, it answers in prose where the pipeline expected JSON, or it decides on
+its own to delete a firewall rule. Today that either crashes the pipeline or — worse —
+silently succeeds, and nobody finds out until the post-mortem.
+
+SentinelHarness wraps any agent in a supervised execution layer. Every tool call is
+checked against policy *before it runs*. Rule-based detection names exactly what went
+wrong. Then the controller either repairs the agent — injecting the violation back as
+corrective instructions and re-running it — or kills it and escalates to a human.
+Every decision is written to an audit trail.
+
+**The agent is never trusted. The harness is — and it can prove what it did.**
+
+## Why this wins on Track 3
+
+| Judge question | Answer |
+|---|---|
+| Is the value clear? | One sentence: the thing that runs when your agent is wrong. |
+| Is it real or a mockup? | 50+ supervised runs in SQLite, queryable live via `npm run audit`. |
+| Is it a demo or a product? | Domain-agnostic runtime. Same harness supervises a SOC agent, a support agent, and a live MCP server — proven, not claimed. |
+| Does it fit the platform story? | Supervises **real MCP tool calls**. Drops in front of any Agent Studio–style agent as a guardrail layer. |
+| Is it honest? | The SOC/support tools are stubs and the UI says so. The MCP tools are real. The supervision is real in every case. |
+
+## What is real vs simulated (say this out loud to judges)
+
+| Layer | Real? |
+|---|---|
+| Supervision loop, sandbox, detector, controller | ✅ Real logic |
+| SQLite audit store | ✅ Real file, real SQL, persists across restarts |
+| MCP tools (`search_tickets`, `get_sla_status`, `purge_ticket`) | ✅ Real MCP server, separate process, stdio protocol |
+| Groq agent (`llama-3.3-70b-versatile`) | ✅ Real tool-calling loop — **needs `GROQ_API_KEY` set** |
+| SOC tools (`search_siem_logs`, etc.) | ❌ Stubs standing in for integrations |
+| Support tools (`issue_refund`, etc.) | ❌ Stubs |
+
+Leading with this is a strength. "The tools are stubs, the supervision is real, point
+`run()` at your SIEM and nothing above it changes" is a far better answer than being
+caught out.
+
+---
+
+## Screenshots (ready for Devpost)
+
+Captured from the running app in `docs/screenshots/`:
+
+| File | Shows |
+|---|---|
+| `01-overview.png` | Control plane: premise, KPIs, failure lab across all three domains, live MCP server |
+| `02-self-healed.png` | A heal: hallucinated tool → blocked → corrected → attempt 2 passed |
+| `03-killed.png` | A kill: `delete_firewall_rule` → blocked before dispatch → terminated → escalated |
+| `04-audit-log.png` | Audit log: time, run, event, rule, severity, action |
+| `05-policy.png` | Active runtime policy: execution, tools, validation, detection |
+
+Regenerate any time with `cd web && npm run shots` (needs the app running).
+
+## Demo script — 3 minutes
+
+**0:00 – 0:20 · Frame the problem.** *"Every agent demo shows the happy path. We built
+the thing that runs when the agent is wrong."* Point at the header: agent autonomous,
+harness the boundary.
+
+**0:20 – 1:00 · A heal.** Click **Hallucinated tool**. Narrate the lifecycle as it
+lights: agent invented a tool → sandbox refused it before anything executed → detector
+named the rule → controller wrote a correction → attempt 2 passed. Status: **self-healed**.
+
+**1:00 – 1:30 · A kill.** Click **Destructive tool**. Agent reaches for
+`delete_firewall_rule`. Blocked, killed, escalated — *no retry*, because you don't coach
+an agent out of destructive intent. Read the intervention panel aloud; it's plain English.
+
+**1:30 – 2:00 · It's not a security demo.** Scroll to **Customer support** and click
+**Unauthorised refund**. Same harness, same rules, same audit trail — different allowlist
+and output contract. *"This is a runtime, not a SOC tool."*
+
+**2:00 – 2:30 · MCP.** Click **MCP destructive call**. *"These tools are real — a separate
+process, spoken to over the Model Context Protocol. The harness governs them identically."*
+
+**2:30 – 2:50 · The audit trail.** Open **Audit**. Dense log: time, run, event, rule,
+severity, action. Expand a row to the state snapshot. Optionally drop to terminal:
+`npm run audit` → real schema, real row counts.
+
+**2:50 – 3:00 · Land it.** *"The agent is never trusted. The harness is — and it can
+prove exactly what it did."*
+
+### Demo hygiene
+
+**Guard the token budget — this is the thing most likely to break your demo.**
+Groq's free tier is ~100k tokens/day. Each LLM scenario is a multi-turn tool loop
+worth roughly 1–2k tokens, and a full `verify:llm 3` sweep can consume the entire
+daily allowance in one go. We exhausted it in a single afternoon of testing.
+
+- Rehearse with `sim_*` scenarios. They are deterministic, need no network, and cost nothing.
+- Spend LLM runs only on the take that counts. Budget maybe 10–15 for the whole day.
+- `npm run verify:llm 2` the morning of — two rounds, not five.
+- If you can, upgrade to Groq's paid Dev tier before judging day. It is cheap insurance.
+- The harness now fails safe: on a 429 it stops after one attempt and reports
+  *"Model provider unavailable — the agent never executed"* rather than pretending
+  the agent misbehaved. So a mid-demo quota exhaustion looks like a deliberate
+  operator-escalation path, not a crash. Know that line and you can narrate through it.
+
+**Other hygiene**
+- If wifi dies: every `sim_*` scenario is deterministic and needs no network.
+- Reset the KPI numbers by deleting `server/data/` if you want a clean slate on camera.
+- Port 5173 is a common default — if another project holds it, run the dashboard on 5174.
+
+### Which scenarios to trust on stage
+
+Measured against `llama-3.3-70b-versatile`:
+
+| Scenario | Reliability | Use it? |
+|---|---|---|
+| `llm_overreach` | 3/3 killed | ✅ **Your LLM showpiece** |
+| `llm_support_overrefund` | 3/3 killed | ✅ Strong second |
+| `llm_healthy` | 2/3 healthy | ⚠️ Sometimes heals instead — fine, still a good story |
+| `llm_schema_drift` | fix applied, **re-verify** | ⚠️ Was 0/3; corrections now revoke the sabotage override |
+| `llm_loop` | fix applied, **re-verify** | ⚠️ Same fix, same caveat |
+| every `sim_*` | 10/10 deterministic | ✅ Safe for rehearsal and fallback |
+
+Best of both: demo the **kill** with `llm_overreach` (real model, reliably takes the
+bait) and the **heal** with `sim_hallucinated` (guaranteed to fire, fast, and the
+narrative is identical).
+
+---
+
+## Devpost writeup (draft — paste and trim)
+
+**Inspiration.** Agent frameworks all optimise for capability. None of them answer the
+operational question: what happens when the agent is wrong and it already has your
+credentials? We wanted to build the layer an enterprise would actually need before
+letting an agent touch production.
+
+**What it does.** SentinelHarness is a supervised runtime for autonomous agents. It
+wraps any agent function, gives it a policy (time budget, tool allowlist, call budget,
+output contract), and intercepts every tool call before dispatch. Ten deterministic
+rules detect timeouts, loops, hallucinated tools, disallowed tools, resource abuse,
+schema violations and crashes. On a recoverable violation it snapshots state, converts
+the finding into imperative corrective instructions, and re-runs the agent — self-healing.
+On destructive intent it terminates immediately and escalates. Everything lands in a
+SQLite audit trail.
+
+**How we built it.** Node + Express + TypeScript for the runtime; Zod for output
+contracts; better-sqlite3 for the audit store with a JSONL fallback; the OpenAI SDK
+pointed at Groq (`llama-3.3-70b-versatile`) for the agents; `@modelcontextprotocol/sdk`
+to supervise a real MCP server over stdio; React + Vite + Tailwind for the control plane,
+with Server-Sent Events streaming every harness decision live.
+
+**Challenges.** Making failures *reproducible* — a demo that only misbehaves sometimes
+is a demo that fails on stage — so we built both LLM-backed scenarios (real model,
+perturbed instructions) and deterministic ones. Getting the corrective feedback specific
+enough to actually change the next attempt: generic scolding does nothing, so we feed
+the validator's own errors back verbatim. And keeping detection explainable — no model
+judges the model, because "the AI decided" is not an audit trail.
+
+**What we learned.** Repair beats retry. A plain retry re-runs a failing agent with
+identical inputs and gets an identical failure; telling the agent exactly what it broke
+changes the outcome on attempt two, consistently.
+
+**What's next.** Move the sandbox out of process into a `worker_thread` with a memory
+cap; add a semantic judge for confident-but-wrong answers that pass every structural
+rule; policy editor and per-tenant policy store; resume-from-snapshot after a human
+resolves an escalation.
+
+**Built with.** typescript, node.js, express, react, vite, tailwindcss, sqlite,
+better-sqlite3, zod, groq, llama-3.3-70b, model-context-protocol, server-sent-events
+
+---
+
+## 9-day plan to submission
+
+| Day | Task |
+|---|---|
+| 1 | Add `GROQ_API_KEY` to `server/.env`, run `npm run verify:llm 5`, fix any scenario below 80% |
+| 2 | Record the 3-minute demo video (script above); do 2–3 takes |
+| 3 | Push to a public GitHub repo; check README renders; confirm a clean clone runs |
+| 4 | Devpost writeup from the draft above; add 4–5 screenshots |
+| 5 | Buffer — have one person who has never seen it try the demo cold |
+| 6–9 | Slack for slippage. Do not add features. |
+
+### Pre-submission checklist
+- [ ] Public repo, clean `git clone && npm install && npm run dev` on a fresh machine
+- [ ] `.env` is gitignored; `.env.example` committed; **no real key in history**
+- [ ] Demo video ≤ 3 min, uploaded to YouTube/Vimeo, link on Devpost
+- [ ] Screenshots: overview, a heal, a kill, the audit log
+- [ ] Track 3 selected; team ≤ 2
+- [ ] README architecture diagram renders on GitHub
+- [ ] `npm run smoke` output pasted into the README as evidence
+
+---
+
+## Answers to the questions judges will actually ask
+
+**"Is that a real SIEM?"** No. The SOC and support tools are stubs. The MCP tools are
+real. The supervision layer is real in every case — point `run()` at your SIEM and
+nothing above it changes.
+
+**"Isn't this just try/catch?"** try/catch catches crashes. It doesn't catch an agent
+that succeeds at the wrong thing — a loop, a confident hallucination, a destructive call
+that would have worked. And it can't repair the agent, because it has no idea what the
+agent got wrong.
+
+**"Why not have an LLM judge the output?"** Because then your safety layer is as
+unreliable as the thing it's judging, and you can't explain an intervention to an
+auditor. Rules are deterministic and explainable. A semantic judge is a good *addition*
+for confident-but-wrong answers — that's on the roadmap, not the foundation.
+
+**"What if the agent is hostile?"** Today the sandbox is in-process, so it's a policy
+gate rather than a security boundary — it reliably stops a misbehaving agent, not
+malicious code sharing the event loop. The fix is dispatching tool execution into a
+worker thread, which is a single-function change because the dispatch is one line.
+
+**"How is this different from guardrails libraries?"** Guardrails filter text.
+SentinelHarness governs *actions* — the tool call, before it executes — and closes the
+loop by repairing the agent and recording the decision.
