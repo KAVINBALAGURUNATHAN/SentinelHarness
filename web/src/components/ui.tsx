@@ -60,7 +60,9 @@ export const STATUS_LABEL: Record<RunStatus, string> = {
   isolated: 'Isolated',
   escalated: 'Escalated',
   killed: 'Killed',
-  review: 'Awaiting human review',
+  // Kept short so it fits a table cell on one line; the run view spells out
+  // "Awaiting human review" in full where there's room for it.
+  review: 'Awaiting review',
   cleared: 'Cleared by human',
 };
 
@@ -88,7 +90,9 @@ export function StatusIndicator({
         aria-hidden
       />
       {withLabel && (
-        <span className="text-[12px] font-medium">{STATUS_LABEL[status]}</span>
+        <span className="whitespace-nowrap text-[12px] font-medium">
+          {STATUS_LABEL[status]}
+        </span>
       )}
     </span>
   );

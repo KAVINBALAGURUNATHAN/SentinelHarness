@@ -269,7 +269,7 @@ function RecentRuns({
           {
             key: 'status',
             header: 'Status',
-            width: 'w-32',
+            width: 'w-40',
             cell: (r) => <StatusIndicator status={r.status} />,
           },
           {
@@ -446,9 +446,9 @@ const EVENT_LABEL: Record<Intervention['type'], string> = {
   warn: 'Warning raised',
   isolate: 'Violation detected',
   retry: 'Correction injected',
-  kill: 'Destructive call blocked',
-  escalate: 'Escalated to human',
-  review: 'Held for human review',
+  kill: 'Call blocked',
+  escalate: 'Escalated',
+  review: 'Held for review',
   human_decision: 'Human decision',
 };
 
@@ -538,8 +538,10 @@ export function AuditPage({ h }: { h: Harness }) {
           {
             key: 'event',
             header: 'Event',
-            width: 'w-48',
-            cell: (i) => <span className="text-fg">{EVENT_LABEL[i.type]}</span>,
+            width: 'w-40',
+            cell: (i) => (
+              <span className="whitespace-nowrap text-fg">{EVENT_LABEL[i.type]}</span>
+            ),
           },
           {
             key: 'rule',
@@ -563,8 +565,10 @@ export function AuditPage({ h }: { h: Harness }) {
           {
             key: 'action',
             header: 'Action',
-            width: 'w-32',
-            cell: (i) => <span className="text-fg-2">{ACTION_LABEL[i.type]}</span>,
+            width: 'w-28',
+            cell: (i) => (
+              <span className="whitespace-nowrap text-fg-2">{ACTION_LABEL[i.type]}</span>
+            ),
           },
           {
             key: 'reason',
