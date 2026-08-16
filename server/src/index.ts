@@ -2,7 +2,12 @@ import 'dotenv/config';
 import { randomUUID } from 'node:crypto';
 import cors from 'cors';
 import express from 'express';
-import { DOMAIN_LABEL, SCENARIOS, getScenario } from './agents/scenarios.js';
+import {
+  DOMAIN_LABEL,
+  SCENARIOS,
+  expectedOutcomeOf,
+  getScenario,
+} from './agents/scenarios.js';
 import { GROQ_MODEL, groqEnabled } from './agents/groq.js';
 import { auditStore } from './db.js';
 import { bus, type HarnessEvent } from './events.js';
@@ -38,6 +43,7 @@ app.get('/api/scenarios', (_req, res) => {
       label: s.label,
       description: s.description,
       expects: s.expects,
+      expectedOutcome: expectedOutcomeOf(s.id),
       llm: s.llm,
       domain: s.domain,
       domainLabel: DOMAIN_LABEL[s.domain],

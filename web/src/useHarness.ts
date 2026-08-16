@@ -132,6 +132,7 @@ export function useHarness() {
       healed: runs.filter((r) => r.status === 'healed').length,
       stopped: runs.filter((r) => r.status === 'escalated' || r.status === 'killed')
         .length,
+      review: runs.filter((r) => r.status === 'review').length,
     }),
     [runs],
   );

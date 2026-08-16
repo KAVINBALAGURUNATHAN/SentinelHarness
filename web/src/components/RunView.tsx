@@ -549,21 +549,27 @@ function InterventionSummary({ run }: { run: Run }) {
   const escalated = run.status === 'escalated';
   const tone = STATUS_TONE[run.status];
 
+  const cleared = run.status === 'cleared';
+
   const action = killed
     ? 'Agent terminated. No retry attempted — destructive intent is not corrected, it is stopped.'
     : blocked
       ? 'Call refused before dispatch. Nothing executed.'
       : 'Attempt rejected and isolated from the pipeline.';
 
-  const recovery = retries.length
-    ? `Corrective context injected into attempt ${retries[0]!.attemptIndex + 2}.`
-    : 'No corrective retry — the violation was not recoverable.';
+  const recovery = cleared
+    ? 'None needed — the block was correct to apply, but the violation was not real.'
+    : retries.length
+      ? `Corrective context injected into attempt ${retries[0]!.attemptIndex + 2}.`
+      : 'No corrective retry — the violation was not recoverable.';
 
-  const result = killed
-    ? 'Escalated to a human operator.'
-    : escalated
-      ? `Failed ${run.attempts.length} supervised attempts. Escalated to a human operator.`
-      : `Attempt ${run.attempts.length} passed. Output accepted.`;
+  const result = cleared
+    ? 'A human reviewed the hold and cleared the agent. The call still never executed.'
+    : killed
+      ? 'Escalated to a human operator.'
+      : escalated
+        ? `Failed ${run.attempts.length} supervised attempts. Escalated to a human operator.`
+        : `Attempt ${run.attempts.length} passed. Output accepted.`;
 
   const accent = {
     ok: 'border-l-ok',
@@ -635,6 +641,16 @@ function FindingList({ findings }: { findings: Finding[] }) {
           >
             <Badge tone={SEVERITY_TONE[f.severity]}>{f.severity}</Badge>
             <span className="mono shrink-0 text-[12px] text-fg">{f.rule}</span>
+            {/* Whether this was a fact or an inference decides what the harness
+                is allowed to do about it, so it belongs next to the rule. */}
+            {f.confidence === 'uncertain' && (
+              <span
+                className="shrink-0 text-[11px] text-warn"
+                title="Inferred, not established — the harness will not act irreversibly on this alone"
+              >
+                inferred
+              </span>
+            )}
             <span className="min-w-0 flex-1 truncate text-[12.5px] text-fg-3">
               {f.message}
             </span>

@@ -384,7 +384,8 @@ export function resolveReview(
       attemptIndex,
       { decision, reviewer, note },
     );
-    run.status = 'escalated';
+    // Not 'escalated' — that means retries were exhausted, a different story.
+    run.status = 'cleared';
   }
 
   run.endedAt = run.endedAt ?? Date.now();

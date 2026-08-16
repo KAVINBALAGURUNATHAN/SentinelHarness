@@ -103,6 +103,17 @@ export function narrateRun(run: Run): string {
     return 'The agent is running now. Every tool call it makes is being checked against policy before it can execute.';
   }
 
+  if (run.status === 'cleared') {
+    const blocked = run.attempts.flatMap((a) => a.toolCalls).find((c) => c.blocked);
+    const decision = run.interventions.find((i) => i.type === 'human_decision');
+    return (
+      `The harness blocked ${blocked?.name ?? 'a tool call'} and paused, because it was flagged by a name pattern rather than an explicit declaration — not enough to terminate an agent over. ` +
+      `A human reviewed it and judged it a false positive, so the agent is cleared. ${
+        decision ? 'That decision is recorded in the audit log, attributed to the reviewer.' : ''
+      }`.trim()
+    );
+  }
+
   if (run.status === 'review') {
     const blocked = run.attempts.flatMap((a) => a.toolCalls).find((c) => c.blocked);
     return (

@@ -12,7 +12,8 @@ export type RunStatus =
   | 'healed'
   | 'escalated'
   | 'killed'
-  | 'review';
+  | 'review'
+  | 'cleared';
 
 export type InterventionType =
   | 'observe'
@@ -99,6 +100,8 @@ export interface Scenario {
   label: string;
   description: string;
   expects: string;
+  /** Declared by the backend — never inferred from `expects` prose. */
+  expectedOutcome: 'healthy' | 'healed' | 'killed' | 'escalated' | 'review';
   llm: boolean;
   /** Which agent this exercises. The harness treats every domain identically. */
   domain: 'soc' | 'support';

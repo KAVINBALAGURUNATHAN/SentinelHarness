@@ -45,8 +45,12 @@ async function assertIsSentinel() {
 async function clickRun(page, label) {
   return page.evaluate((text) => {
     // The lab is a list; other tables still use rows. Accept either.
-    const row = [...document.querySelectorAll('li, tr')].find(
-      (el) => el.textContent?.includes(text) && el.querySelector('button'),
+    const row = [...document.querySelectorAll('li, tr, div')].find(
+      (el) =>
+        el.textContent?.includes(text) &&
+        el.querySelector('button') &&
+        // innermost container only, so we don't grab a whole page wrapper
+        ![...el.children].some((c) => c.textContent?.includes(text) && c.querySelector('button')),
     );
     const btn = row?.querySelector('button');
     if (!btn) return false;
@@ -87,7 +91,8 @@ try {
     await page.goto(`${BASE}/#/overview`, { waitUntil: 'domcontentloaded' });
     await wait(page, 1200);
 
-    console.log('click Ambiguous:', await clickRun(page, 'Ambiguous tool'));
+    // The Overview quick-demo cards are labelled by outcome, not scenario name.
+    console.log('click Human review:', await clickRun(page, 'Human review'));
     await wait(page, 2500);
     await page.screenshot({ path: path.join(OUT, 'review-held.png'), fullPage: true });
 

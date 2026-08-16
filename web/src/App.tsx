@@ -225,8 +225,8 @@ export default function App() {
                 {route === 'overview' && (
                   <OverviewPage
                     h={h}
-                    onOpenRun={() => navigate('overview')}
                     onViewAudit={() => navigate('audit')}
+                    onAllScenarios={() => navigate('scenarios')}
                   />
                 )}
                 {route === 'runs' && (

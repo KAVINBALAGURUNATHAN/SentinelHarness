@@ -33,7 +33,9 @@ export type RunStatus =
   | 'escalated'
   | 'killed'
   /** Blocked and paused: a human must confirm before anything irreversible. */
-  | 'review';
+  | 'review'
+  /** A human reviewed a held run and judged it a false positive. */
+  | 'cleared';
 
 export type InterventionType =
   | 'observe'

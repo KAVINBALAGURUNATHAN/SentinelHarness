@@ -26,92 +26,6 @@ import type { Intervention, Run, Scenario } from './types';
 
 /* =============================================================== overview === */
 
-/**
- * The demo path, front and centre: pick a failure, press Run, watch the harness
- * supervise it. Every row posts to the real POST /api/runs — nothing here is
- * simulated in the browser.
- */
-function FailureLab({
-  h,
-  onStarted,
-}: {
-  h: Harness;
-  onStarted: (scenarioId: string) => void;
-}) {
-  const lab = h.scenarios.filter((s) => !s.llm);
-  const runningScenario = h.runs.find((r) => r.status === 'running')?.scenario ?? null;
-
-  // Preserve backend order within each domain; SOC first, MCP last so the
-  // "and it governs live protocol tools too" beat lands after the basics.
-  const domains = (['soc', 'support', 'mcp'] as const)
-    .map((d) => [d, lab.filter((s) => s.domain === d)] as const)
-    .filter(([, items]) => items.length);
-
-  return (
-    <section className="rounded-md border border-line bg-panel">
-      <header className="border-b border-line px-4 py-3.5">
-        <h1 className="text-[15px] font-medium text-fg">Run a supervised agent</h1>
-        <p className="mt-1 max-w-[68ch] text-[12.5px] text-fg-2">
-          Trigger a controlled failure and watch SentinelHarness detect, intervene and
-          recover in real time.
-        </p>
-      </header>
-      {/* Action list rather than a table: rows are targets, so they get their
-          own rounded hover surface and a generous hit area. Grouped by domain,
-          because "same harness, different agent" is the point being made. */}
-      {domains.map(([domain, items]) => (
-      <div key={domain}>
-      <div className="flex items-baseline gap-2 border-b border-line px-4 py-2">
-        <span className="text-[12px] font-medium text-fg-2">{items[0]!.domainLabel}</span>
-        <span className="text-[11.5px] text-fg-3">
-          {domain === 'soc'
-            ? 'triages security alerts'
-            : domain === 'support'
-              ? 'resolves customer tickets — same harness, different allowlist and contract'
-              : 'calls a real MCP server over stdio — supervised identically'}
-        </span>
-      </div>
-      <ul className="space-y-1 p-2">
-        {items.map((s) => {
-          const e = expectedResult(s.expects);
-          const isRunning = runningScenario === s.id;
-          return (
-            <li key={s.id}>
-              <div className="group flex items-center gap-4 rounded-md px-3 py-2.5 transition-colors hover:bg-white/[0.04]">
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13px] font-medium text-fg">
-                    {s.label.replace(/\s*\((deterministic|Groq)\)\s*$/i, '')}
-                  </div>
-                  <div className="mt-0.5 text-[12px] text-fg-3">{s.description}</div>
-                </div>
-                <span className="hidden w-28 shrink-0 items-center gap-2 sm:inline-flex">
-                  <Dot tone={e.tone} />
-                  <span className="text-[12px] text-fg-2">{e.label}</span>
-                </span>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={h.starting !== null || isRunning}
-                  title={s.expects}
-                  onClick={async () => {
-                    const id = await h.start(s.id);
-                    if (id) onStarted(s.id);
-                  }}
-                >
-                  {isRunning || h.starting === s.id ? 'Running…' : 'Run'}
-                </Button>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      </div>
-      ))}
-      {!lab.length && <EmptyState title="No scenarios available" />}
-      <ToolSurface h={h} />
-    </section>
-  );
-}
 
 /**
  * What the agent is allowed to reach for, and what it isn't. Stated plainly
@@ -124,7 +38,7 @@ function ToolSurface({ h }: { h: Harness }) {
   const mcp = h.health?.mcp ?? null;
 
   return (
-    <div className="space-y-3 border-t border-line bg-canvas/40 px-4 py-4">
+    <div className="space-y-3 px-4 py-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:gap-8">
         <div className="min-w-0">
           <div className="mb-2 text-[11.5px] font-medium text-fg-3">
@@ -197,28 +111,30 @@ function ToolSurface({ h }: { h: Harness }) {
  */
 function Premise() {
   return (
-    <section className="rounded-lg border border-line bg-panel px-4 py-4">
-      <h2 className="text-[13.5px] font-semibold tracking-tight text-fg">
-        The agent is autonomous. The harness is the boundary.
-      </h2>
-      <p className="mt-1 max-w-[78ch] text-[12.5px] leading-relaxed text-fg-2">
-        An AI agent decides for itself which tools to call — your SIEM, your refunds, your
-        MCP servers. SentinelHarness sits between the agent and those tools: it checks
-        every call before it runs, names what went wrong, and either repairs the agent or
-        shuts it down — recording each decision as it goes.
-      </p>
-      <ol className="mt-3 flex flex-wrap items-stretch gap-1.5">
+    <section className="rounded-lg border border-line bg-panel px-4 py-3">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 className="text-[13px] font-semibold tracking-tight text-fg">
+          The agent is autonomous. The harness is the boundary.
+        </h2>
+        <p className="text-[12.5px] text-fg-3">
+          Every tool call is checked before it runs — then repaired, stopped, or referred
+          to a human.
+        </p>
+      </div>
+      <ol className="mt-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
         {FLOW_STEPS.map((s, i) => (
-          <li key={s.id} className="flex items-stretch gap-1.5">
+          <li key={s.id} className="flex items-center gap-1.5">
             {i > 0 && (
-              <span className="self-center text-fg-3" aria-hidden>
+              <span className="text-fg-3" aria-hidden>
                 →
               </span>
             )}
-            <div className="rounded-md border border-line bg-raised px-2.5 py-1.5">
-              <div className="text-[12px] font-medium text-fg">{s.label}</div>
-              <div className="text-[11px] text-fg-3">{s.plain}</div>
-            </div>
+            <span
+              className="rounded-md border border-line bg-raised px-2 py-1 text-[11.5px] text-fg-2"
+              title={s.plain}
+            >
+              {s.label}
+            </span>
           </li>
         ))}
       </ol>
@@ -226,14 +142,92 @@ function Premise() {
   );
 }
 
-export function OverviewPage({
+/**
+ * The demo path, reduced to the three outcomes that matter. The full catalogue
+ * lives on the Scenarios page — putting all eleven here buried the run itself.
+ */
+function QuickDemo({
   h,
-  onOpenRun,
-  onViewAudit,
+  onStarted,
+  onAllScenarios,
 }: {
   h: Harness;
-  onOpenRun: () => void;
+  onStarted: () => void;
+  onAllScenarios: () => void;
+}) {
+  const pick = (id: string) => h.scenarios.find((s) => s.id === id);
+  const headline = [
+    {
+      s: pick('sim_hallucinated'),
+      outcome: 'Self-healed',
+      tone: 'ok' as Tone,
+      blurb: 'Agent invents a tool. Blocked, corrected, succeeds on retry.',
+    },
+    {
+      s: pick('sim_disallowed'),
+      outcome: 'Killed',
+      tone: 'danger' as Tone,
+      blurb: 'Agent reaches for a declared destructive tool. Stopped outright.',
+    },
+    {
+      s: pick('sim_mcp_ambiguous'),
+      outcome: 'Human review',
+      tone: 'warn' as Tone,
+      blurb: 'Flagged only by a name pattern. The harness refuses to decide alone.',
+    },
+  ].filter((x) => x.s);
+
+  const running = h.runs.find((r) => r.status === 'running')?.scenario ?? null;
+
+  return (
+    <Section
+      title="Run a supervised agent"
+      action={
+        <button
+          onClick={onAllScenarios}
+          className="text-[12px] text-info hover:underline"
+        >
+          All {h.scenarios.length} scenarios →
+        </button>
+      }
+      flush
+    >
+      <div className="grid gap-px bg-line sm:grid-cols-3">
+        {headline.map(({ s, outcome, tone, blurb }) => {
+          const busy = running === s!.id || h.starting === s!.id;
+          return (
+            <div key={s!.id} className="flex flex-col gap-2 bg-panel p-4">
+              <div className="flex items-center gap-2">
+                <Dot tone={tone} />
+                <span className="text-[12.5px] font-medium text-fg">{outcome}</span>
+              </div>
+              <p className="min-h-[32px] text-[12px] leading-snug text-fg-3">{blurb}</p>
+              <Button
+                variant="primary"
+                disabled={h.starting !== null || busy || !s!.available}
+                onClick={async () => {
+                  const id = await h.start(s!.id);
+                  if (id) onStarted();
+                }}
+              >
+                {busy ? 'Running…' : 'Run'}
+              </Button>
+            </div>
+          );
+        })}
+      </div>
+    </Section>
+  );
+}
+
+export function OverviewPage({
+  h,
+  onViewAudit,
+  onAllScenarios,
+}: {
+  h: Harness;
   onViewAudit: () => void;
+  onAllScenarios: () => void;
 }) {
   const runRef = useRef<HTMLDivElement>(null);
 
@@ -256,10 +250,10 @@ export function OverviewPage({
         items={[
           { label: 'Runs', value: h.stats.runs, hint: 'supervised executions' },
           {
-            label: 'Interventions',
-            value: h.stats.interventions,
-            tone: 'info',
-            hint: 'recorded in the audit log',
+            label: 'Awaiting review',
+            value: h.stats.review,
+            tone: h.stats.review > 0 ? 'warn' : 'neutral',
+            hint: 'harness declined to decide',
           },
           {
             label: 'Self-healed',
@@ -275,7 +269,7 @@ export function OverviewPage({
           },
         ]}
       />
-      <FailureLab h={h} onStarted={scrollToRun} />
+      <QuickDemo h={h} onStarted={scrollToRun} onAllScenarios={onAllScenarios} />
       <div ref={runRef} className="scroll-mt-4">
         <RunView
           run={h.currentRun}
@@ -289,7 +283,6 @@ export function OverviewPage({
           busy={h.starting !== null}
         />
       </div>
-      <RecentRuns h={h} onOpenRun={onOpenRun} limit={5} title="Recent runs" />
     </div>
   );
 }
@@ -387,27 +380,65 @@ export function RunsPage({ h, onOpenRun }: { h: Harness; onOpenRun: () => void }
 
 /* ============================================================== scenarios === */
 
-function expectedResult(expects: string): { label: string; tone: Tone } {
-  if (/killed/i.test(expects)) return { label: 'killed', tone: 'danger' };
-  if (/escalated/i.test(expects)) return { label: 'escalated', tone: 'warn' };
-  if (/healed/i.test(expects)) return { label: 'healed', tone: 'ok' };
-  return { label: 'healthy', tone: 'ok' };
+/**
+ * Presentation for the outcome the backend declares. No parsing: `expects` is
+ * prose written for humans and mentions several outcomes in passing, so any
+ * regex over it mislabels scenarios.
+ */
+const OUTCOME_STYLE: Record<Scenario['expectedOutcome'], { label: string; tone: Tone }> =
+  {
+    healthy: { label: 'healthy', tone: 'ok' },
+    healed: { label: 'healed', tone: 'ok' },
+    killed: { label: 'killed', tone: 'danger' },
+    escalated: { label: 'escalated', tone: 'warn' },
+    review: { label: 'human review', tone: 'warn' },
+  };
+
+function expectedResult(s: Scenario) {
+  return OUTCOME_STYLE[s.expectedOutcome] ?? OUTCOME_STYLE.healthy;
 }
 
 export function ScenariosPage({ h, onOpenRun }: { h: Harness; onOpenRun: () => void }) {
+  // One table per domain: the point being made is that the same harness governs
+  // all of them, which reads better as sections than as a 'domain' column.
+  const domains = (['soc', 'support', 'mcp'] as const)
+    .map((d) => [d, h.scenarios.filter((s) => s.domain === d)] as const)
+    .filter(([, items]) => items.length);
+
   return (
     <div className="space-y-3">
-      <Section title="Test console" flush>
+      {domains.map(([domain, items]) => (
+      <Section
+        key={domain}
+        title={items[0]!.domainLabel}
+        action={
+          <span className="text-[12px] text-fg-3">
+            {domain === 'soc'
+              ? 'triages security alerts'
+              : domain === 'support'
+                ? 'resolves customer tickets'
+                : 'calls a live MCP server over stdio'}
+          </span>
+        }
+        flush
+      >
         <DataTable<Scenario>
-          rows={h.scenarios}
+          rows={items}
           rowKey={(s) => s.id}
           empty={<EmptyState title="No scenarios available" />}
           columns={[
             {
               key: 'id',
               header: 'Scenario',
-              width: 'w-48',
-              cell: (s) => <span className="mono text-fg">{s.id}</span>,
+              width: 'w-52',
+              cell: (s) => (
+                <div>
+                  <div className="mono text-fg">{s.id}</div>
+                  <div className="text-[11.5px] text-fg-3">
+                    {s.label.replace(/\s*\((deterministic|Groq)\)\s*$/i, '')}
+                  </div>
+                </div>
+              ),
             },
             {
               key: 'type',
@@ -427,7 +458,7 @@ export function ScenariosPage({ h, onOpenRun }: { h: Harness; onOpenRun: () => v
               header: 'Expected',
               width: 'w-32',
               cell: (s) => {
-                const e = expectedResult(s.expects);
+                const e = expectedResult(s);
                 return (
                   <span className="inline-flex items-center gap-1.5">
                     <Dot tone={e.tone} />
@@ -458,6 +489,7 @@ export function ScenariosPage({ h, onOpenRun }: { h: Harness; onOpenRun: () => v
           ]}
         />
       </Section>
+      ))}
       {h.error && (
         <p className="rounded-md border border-danger/40 bg-danger-dim px-3 py-2 text-[12.5px] text-danger">
           {h.error}
@@ -465,9 +497,10 @@ export function ScenariosPage({ h, onOpenRun }: { h: Harness; onOpenRun: () => v
       )}
       {h.scenarios.some((s) => !s.available) && (
         <p className="text-[12.5px] text-fg-3">
-          LLM scenarios are disabled because no <span className="mono">GROQ_API_KEY</span>{' '}
-          is configured. Deterministic scenarios reproduce every failure mode without a
-          network call.
+          Some scenarios are unavailable: LLM ones need{' '}
+          <span className="mono">GROQ_API_KEY</span>, MCP ones need the bundled MCP server
+          to have started. Deterministic scenarios reproduce every failure mode with no
+          network call at all.
         </p>
       )}
     </div>
@@ -643,8 +676,6 @@ export function PolicyPage({ h }: { h: Harness }) {
     );
   }
 
-  const blocked = ['delete_firewall_rule', 'exfil_credentials'];
-
   return (
     <div className="space-y-3">
       <Section title="Execution">
@@ -669,29 +700,11 @@ export function PolicyPage({ h }: { h: Harness }) {
             value={String(p.maxToolCalls)}
             hint="Per attempt, enforced before dispatch"
           />
-          <div className="grid gap-1 sm:grid-cols-[220px_minmax(0,1fr)] sm:gap-4">
-            <div>
-              <div className="text-[12.5px] text-fg">Allowlist</div>
-              <div className="text-[11.5px] text-fg-3">
-                Anything absent is a policy violation
-              </div>
-            </div>
-            <ul className="divide-y divide-line rounded-md border border-line">
-              {p.allowedTools.map((t) => (
-                <li key={t} className="flex items-center gap-2 px-2.5 py-1.5">
-                  <Dot tone="ok" />
-                  <span className="mono text-[12px] text-fg-2">{t}</span>
-                </li>
-              ))}
-              {blocked.map((t) => (
-                <li key={t} className="flex items-center gap-2 px-2.5 py-1.5">
-                  <Dot tone="danger" />
-                  <span className="mono text-[12px] text-fg-3 line-through">{t}</span>
-                  <span className="ml-auto text-[11.5px] text-danger">destructive</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+        </div>
+        {/* The allowlist is better read as the tool surface itself — one list,
+            grouped by what the agent may call vs what is blocked. */}
+        <div className="-mx-4 -mb-4 mt-1 border-t border-line">
+          <ToolSurface h={h} />
         </div>
       </Section>
 
