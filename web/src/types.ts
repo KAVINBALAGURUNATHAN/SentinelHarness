@@ -125,6 +125,31 @@ export interface HarnessEvent {
   payload: unknown;
 }
 
+export interface PolicyValues {
+  timeoutMs: number;
+  maxRetries: number;
+  maxToolCalls: number;
+  loopThreshold: number;
+  maxOutputBytes: number;
+  allowedTools: string[];
+  outputSchema?: 'soc-triage' | 'support-resolution' | 'none';
+}
+
+export interface PolicyView {
+  policy: PolicyValues;
+  defaults: PolicyValues;
+  /** True once the operator has moved away from the shipped defaults. */
+  modified: boolean;
+  /** policy field -> scenario ids that pin it themselves and ignore the default. */
+  overrides: Record<string, string[]>;
+  tools: {
+    name: string;
+    dangerous: boolean;
+    dangerousReason?: 'declared' | 'inferred';
+    source: 'local' | 'mcp';
+  }[];
+}
+
 export interface Health {
   ok: boolean;
   llm: { provider: string; model: string } | null;

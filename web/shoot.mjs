@@ -85,6 +85,49 @@ try {
     }
   }
 
+  if (MODE === 'policy') {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1440, height: 950 });
+    await page.goto(`${BASE}/#/policy`, { waitUntil: 'domcontentloaded' });
+    await wait(page, 1200);
+
+    // Untick search_siem_logs, then save.
+    const unticked = await page.evaluate(() => {
+      const label = [...document.querySelectorAll('label')].find((l) =>
+        l.textContent?.includes('search_siem_logs'),
+      );
+      const box = label?.querySelector('input[type=checkbox]');
+      if (!box) return false;
+      box.click();
+      return true;
+    });
+    console.log('untick search_siem_logs:', unticked);
+    await wait(page, 300);
+
+    const saved = await page.evaluate(() => {
+      const btn = [...document.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Save policy'),
+      );
+      if (!btn || btn.disabled) return false;
+      btn.click();
+      return true;
+    });
+    console.log('save policy:', saved);
+    await wait(page, 1200);
+    await page.screenshot({ path: path.join(OUT, 'policy-edited.png'), fullPage: true });
+
+    // Reset so the repo's demo state stays predictable.
+    await page.evaluate(() => {
+      const btn = [...document.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Reset to defaults'),
+      );
+      btn?.click();
+    });
+    await wait(page, 900);
+    console.log('reset to defaults');
+    await page.close();
+  }
+
   if (MODE === 'review') {
     const page = await browser.newPage();
     await page.setViewport({ width: 1440, height: 950 });

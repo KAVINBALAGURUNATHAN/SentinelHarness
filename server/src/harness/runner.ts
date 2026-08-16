@@ -3,9 +3,9 @@ import { auditStore } from '../db.js';
 import { bus } from '../events.js';
 import { buildCorrections, detect } from './detector.js';
 import { escalateToHuman } from './escalation.js';
+import { getRuntimePolicy } from './policy.js';
 import { createSandboxedToolRunner, isUpstreamFailure, runIsolated } from './sandbox.js';
 import {
-  DEFAULT_POLICY,
   type AgentContext,
   type AgentFn,
   type Attempt,
@@ -75,7 +75,9 @@ function record(
 }
 
 export async function superviseRun(opts: RunOptions): Promise<Run> {
-  const policy: HarnessPolicy = { ...DEFAULT_POLICY, ...opts.policy };
+  // Captured once, here: an edit made while this run is in flight must not
+  // change the rules it is being judged against.
+  const policy: HarnessPolicy = { ...getRuntimePolicy(), ...opts.policy };
 
   const run: Run = {
     id: opts.runId ?? randomUUID(),

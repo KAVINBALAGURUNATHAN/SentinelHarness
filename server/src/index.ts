@@ -11,6 +11,14 @@ import {
 import { GROQ_MODEL, groqEnabled } from './agents/groq.js';
 import { auditStore } from './db.js';
 import { bus, type HarnessEvent } from './events.js';
+import {
+  PolicyPatchSchema,
+  getRuntimePolicy,
+  isModified,
+  overriddenBy,
+  patchRuntimePolicy,
+  resetRuntimePolicy,
+} from './harness/policy.js';
 import { TOOLS } from './harness/tools.js';
 import { activeBridge, initMcp } from './mcp/bridge.js';
 import { getRun, listRuns, resolveReview, superviseRun } from './harness/runner.js';
@@ -143,6 +151,47 @@ app.post('/api/runs/:id/review', (req, res) => {
       .json({ error: 'run not found, or not awaiting review' });
   }
   res.json(run);
+});
+
+/**
+ * The live policy, and the ability to change it.
+ *
+ * Editing is the demo: tighten the allowlist, re-run the same scenario, and a
+ * call that was permitted a moment ago is refused. Runs already in flight keep
+ * the policy they started with.
+ */
+app.get('/api/policy', (_req, res) => {
+  res.json({
+    policy: getRuntimePolicy(),
+    defaults: DEFAULT_POLICY,
+    modified: isModified(),
+    // Fields some scenarios pin for themselves, and so ignore the default.
+    overrides: overriddenBy(SCENARIOS),
+    tools: Object.values(TOOLS).map((t) => ({
+      name: t.name,
+      dangerous: !!t.dangerous,
+      dangerousReason: t.dangerousReason,
+      source: t.description.startsWith('[MCP]') ? 'mcp' : 'local',
+    })),
+  });
+});
+
+app.patch('/api/policy', (req, res) => {
+  const parsed = PolicyPatchSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: 'invalid policy',
+      issues: parsed.error.issues.map((i) => ({
+        field: i.path.join('.') || '(root)',
+        problem: i.message,
+      })),
+    });
+  }
+  res.json({ policy: patchRuntimePolicy(parsed.data), modified: isModified() });
+});
+
+app.post('/api/policy/reset', (_req, res) => {
+  res.json({ policy: resetRuntimePolicy(), modified: isModified() });
 });
 
 /** Live event stream for the dashboard. */

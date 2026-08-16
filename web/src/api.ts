@@ -1,4 +1,11 @@
-import type { Health, Intervention, Run, Scenario } from './types';
+import type {
+  Health,
+  Intervention,
+  PolicyValues,
+  PolicyView,
+  Run,
+  Scenario,
+} from './types';
 
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -16,6 +23,17 @@ export const api = {
   run: (id: string) => json<Run>(`/api/runs/${id}`),
   audit: (runId?: string) =>
     json<Intervention[]>(`/api/audit${runId ? `?runId=${runId}` : ''}`),
+  policy: () => json<PolicyView>('/api/policy'),
+  patchPolicy: (patch: Partial<PolicyValues>) =>
+    json<{ policy: PolicyValues; modified: boolean }>('/api/policy', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(patch),
+    }),
+  resetPolicy: () =>
+    json<{ policy: PolicyValues; modified: boolean }>('/api/policy/reset', {
+      method: 'POST',
+    }),
   /** Resolve a run the harness declined to decide. */
   review: (id: string, decision: 'confirm' | 'override', note?: string) =>
     json<Run>(`/api/runs/${id}/review`, {

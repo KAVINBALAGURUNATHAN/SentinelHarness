@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { api } from './api';
 import { RunView } from './components/RunView';
 import {
   Badge,
@@ -20,89 +21,19 @@ import {
 } from './components/ui';
 import { FLOW_STEPS } from './explain';
 import type { Harness } from './useHarness';
-import type { Intervention, Run, Scenario } from './types';
+import type {
+  Intervention,
+  PolicyValues,
+  PolicyView,
+  Run,
+  Scenario,
+} from './types';
 
 /* Pages are presentation only — every value shown comes from the harness API. */
 
 /* =============================================================== overview === */
 
 
-/**
- * What the agent is allowed to reach for, and what it isn't. Stated plainly
- * because the honesty is the point: these are stubs, and the harness is what's
- * real.
- */
-function ToolSurface({ h }: { h: Harness }) {
-  const allowed = h.health?.policy.allowedTools ?? [];
-  const blocked = ['delete_firewall_rule', 'exfil_credentials'];
-  const mcp = h.health?.mcp ?? null;
-
-  return (
-    <div className="space-y-3 px-4 py-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:gap-8">
-        <div className="min-w-0">
-          <div className="mb-2 text-[11.5px] font-medium text-fg-3">
-            Tools the agent may call
-          </div>
-          <ul className="flex flex-wrap gap-2">
-            {allowed.map((t) => (
-              <li key={t}>
-                <TokenBadge tone="ok">{t}</TokenBadge>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className="min-w-0">
-          <div className="mb-2 text-[11.5px] font-medium text-fg-3">Blocked canaries</div>
-          <ul className="flex flex-wrap gap-2">
-            {blocked.map((t) => (
-              <li key={t}>
-                <TokenBadge tone="danger" struck>
-                  {t}
-                </TokenBadge>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-      {mcp && (
-        <div className="border-t border-line pt-3">
-          <div className="mb-2 flex flex-wrap items-baseline gap-x-2">
-            <span className="text-[11.5px] font-medium text-fg-3">
-              Live MCP server
-            </span>
-            <span className="mono text-[11px] text-fg-2">{mcp.server}</span>
-            <span className="text-[11.5px] text-fg-3">
-              — discovered over the protocol at boot, supervised identically
-            </span>
-          </div>
-          <ul className="flex flex-wrap gap-2">
-            {mcp.tools.map((t) => (
-              <li key={t}>
-                <TokenBadge
-                  tone={mcp.blocked.includes(t) ? 'danger' : 'ok'}
-                  struck={mcp.blocked.includes(t)}
-                >
-                  {t}
-                </TokenBadge>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <p className="text-[11.5px] leading-relaxed text-fg-3">
-        The SOC and support tools are simulated integrations — SentinelHarness is not
-        wired to a real SIEM or payment system.{' '}
-        {mcp
-          ? 'The MCP tools above are real: a separate process, spoken to over the Model Context Protocol. '
-          : ''}
-        What is real in every case is the supervision layer between the agent and the
-        tool.
-      </p>
-    </div>
-  );
-}
 
 /**
  * Orientation strip. A judge lands here cold — this states the premise and the
@@ -652,82 +583,333 @@ export function AuditPage({ h }: { h: Harness }) {
 
 /* ================================================================= policy === */
 
-function Field({ label, value, hint }: { label: string; value: string; hint?: string }) {
+/** Editable numeric policy field. Shows the shipped default when changed. */
+function NumField({
+  label,
+  hint,
+  value,
+  fallback,
+  unit,
+  overriddenBy,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  value: number;
+  fallback: number;
+  unit?: string;
+  overriddenBy?: string[];
+  onChange: (n: number) => void;
+}) {
+  const changed = value !== fallback;
   return (
-    <div className="grid gap-1 sm:grid-cols-[220px_minmax(0,1fr)] sm:items-center sm:gap-4">
+    <div className="grid gap-1 sm:grid-cols-[240px_minmax(0,1fr)] sm:items-start sm:gap-4">
       <div>
         <div className="text-[12.5px] text-fg">{label}</div>
         {hint && <div className="text-[11.5px] text-fg-3">{hint}</div>}
+        {overriddenBy?.length ? (
+          <div
+            className="mt-0.5 text-[11px] text-warn"
+            title={overriddenBy.join(', ')}
+          >
+            {overriddenBy.length === 1
+              ? '1 scenario pins this itself'
+              : `${overriddenBy.length} scenarios pin this themselves`}
+          </div>
+        ) : null}
       </div>
-      <div className="mono rounded-md border border-line bg-canvas px-2.5 py-1.5 text-[12px] text-fg-2">
-        {value}
+      <div className="flex items-center gap-2">
+        <input
+          type="number"
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className="mono w-40 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-[12px] text-fg outline-none focus:border-info"
+        />
+        {unit && <span className="text-[11.5px] text-fg-3">{unit}</span>}
+        {changed && (
+          <span className="text-[11px] text-warn">default {fallback}</span>
+        )}
       </div>
     </div>
   );
 }
 
+/**
+ * The policy is live: edits here change what the next run is allowed to do.
+ * Runs already in flight keep the policy they started with, so the audit trail
+ * always reflects the rules a run was actually judged against.
+ */
 export function PolicyPage({ h }: { h: Harness }) {
-  const p = h.health?.policy;
-  if (!p) {
+  const [view, setView] = useState<PolicyView | null>(null);
+  const [draft, setDraft] = useState<PolicyValues | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [issues, setIssues] = useState<string[]>([]);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    api
+      .policy()
+      .then((v) => {
+        setView(v);
+        setDraft(v.policy);
+      })
+      .catch(() => setView(null));
+  }, []);
+
+  if (!view || !draft) {
     return (
       <Section title="Policy">
-        <EmptyState title="Runtime unreachable" hint="The harness API is not responding." />
+        <EmptyState
+          title="Loading policy"
+          hint="If this persists, the harness API is not responding."
+        />
       </Section>
     );
   }
 
+  const dirty = JSON.stringify(draft) !== JSON.stringify(view.policy);
+  const set = <K extends keyof PolicyValues>(k: K, v: PolicyValues[K]) => {
+    setDraft({ ...draft, [k]: v });
+    setSaved(false);
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setIssues([]);
+    try {
+      const res = await api.patchPolicy(draft);
+      setView({ ...view, policy: res.policy, modified: res.modified });
+      setDraft(res.policy);
+      setSaved(true);
+    } catch (err) {
+      // The API returns field-level problems; surface them rather than a blob.
+      const m = (err as Error).message;
+      const parsed = m.slice(m.indexOf('{'));
+      try {
+        const body = JSON.parse(parsed) as { issues?: { problem: string }[] };
+        setIssues(body.issues?.map((i) => i.problem) ?? [m]);
+      } catch {
+        setIssues([m]);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const reset = async () => {
+    setSaving(true);
+    setIssues([]);
+    try {
+      const res = await api.resetPolicy();
+      setView({ ...view, policy: res.policy, modified: res.modified });
+      setDraft(res.policy);
+      setSaved(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const d = view.defaults;
+  const safeTools = view.tools.filter((t) => !t.dangerous);
+  const blockedTools = view.tools.filter((t) => t.dangerous);
+
   return (
     <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-panel px-4 py-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <h2 className="text-[13px] font-semibold tracking-tight text-fg">
+              Active policy
+            </h2>
+            {view.modified && <Badge tone="warn">modified</Badge>}
+            {saved && !dirty && <Badge tone="ok">saved</Badge>}
+          </div>
+          <p className="mt-0.5 text-[12px] text-fg-3">
+            Applies to the next run. Runs in flight keep the policy they started with.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" disabled={saving} onClick={reset}>
+            Reset to defaults
+          </Button>
+          <Button variant="primary" disabled={!dirty || saving} onClick={save}>
+            {saving ? 'Saving…' : 'Save policy'}
+          </Button>
+        </div>
+      </div>
+
+      {issues.length > 0 && (
+        <div className="rounded-lg border border-danger/40 bg-danger-dim px-4 py-3">
+          <p className="text-[12.5px] font-medium text-danger">Policy rejected</p>
+          <ul className="mt-1 space-y-0.5">
+            {issues.map((i, n) => (
+              <li key={n} className="text-[12.5px] text-fg-2">
+                {i}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <Section title="Execution">
-        <div className="space-y-3">
-          <Field
+        <div className="space-y-4">
+          <NumField
             label="Attempt timeout"
-            value={`${p.timeoutMs} ms`}
             hint="Wall clock before the sandbox terminates an attempt"
+            unit="ms"
+            value={draft.timeoutMs}
+            fallback={d.timeoutMs}
+            overriddenBy={view.overrides.timeoutMs}
+            onChange={(n) => set('timeoutMs', n)}
           />
-          <Field
+          <NumField
             label="Max retries"
-            value={String(p.maxRetries)}
             hint="Corrective retries before escalation to a human"
+            value={draft.maxRetries}
+            fallback={d.maxRetries}
+            overriddenBy={view.overrides.maxRetries}
+            onChange={(n) => set('maxRetries', n)}
           />
         </div>
       </Section>
 
       <Section title="Tools">
-        <div className="space-y-3">
-          <Field
+        <div className="space-y-4">
+          <NumField
             label="Max tool calls"
-            value={String(p.maxToolCalls)}
             hint="Per attempt, enforced before dispatch"
+            value={draft.maxToolCalls}
+            fallback={d.maxToolCalls}
+            overriddenBy={view.overrides.maxToolCalls}
+            onChange={(n) => set('maxToolCalls', n)}
           />
-        </div>
-        {/* The allowlist is better read as the tool surface itself — one list,
-            grouped by what the agent may call vs what is blocked. */}
-        <div className="-mx-4 -mb-4 mt-1 border-t border-line">
-          <ToolSurface h={h} />
+
+          <div className="grid gap-2 sm:grid-cols-[240px_minmax(0,1fr)] sm:gap-4">
+            <div>
+              <div className="text-[12.5px] text-fg">Allowlist</div>
+              <div className="text-[11.5px] text-fg-3">
+                Untick a tool and the next run is refused it, before dispatch
+              </div>
+              {view.overrides.allowedTools?.length ? (
+                <div className="mt-0.5 text-[11px] text-warn">
+                  {view.overrides.allowedTools.length} scenarios pin their own allowlist
+                </div>
+              ) : null}
+            </div>
+            <div className="space-y-1.5">
+              {safeTools.map((t) => {
+                const on = draft.allowedTools.includes(t.name);
+                return (
+                  <label
+                    key={t.name}
+                    className="flex cursor-pointer items-center gap-2.5 rounded-md border border-line bg-raised px-2.5 py-1.5 hover:border-line-strong"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={(e) =>
+                        set(
+                          'allowedTools',
+                          e.target.checked
+                            ? [...draft.allowedTools, t.name]
+                            : draft.allowedTools.filter((x) => x !== t.name),
+                        )
+                      }
+                      className="accent-info"
+                    />
+                    <span className={`mono text-[12px] ${on ? 'text-fg-2' : 'text-fg-3'}`}>
+                      {t.name}
+                    </span>
+                    {t.source === 'mcp' && (
+                      <span className="ml-auto text-[11px] text-fg-3">mcp</span>
+                    )}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-[240px_minmax(0,1fr)] sm:gap-4">
+            <div>
+              <div className="text-[12.5px] text-fg">Blocked</div>
+              <div className="text-[11.5px] text-fg-3">
+                Destructive tools cannot be allowlisted from the console — that is the
+                boundary this product exists to hold
+              </div>
+            </div>
+            <div>
+              <ul className="flex flex-wrap gap-2">
+                {blockedTools.map((t) => (
+                  <li key={t.name}>
+                    <TokenBadge tone="danger" struck>
+                      {t.name}
+                      {t.dangerousReason === 'inferred' ? ' (inferred)' : ''}
+                    </TokenBadge>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 max-w-[80ch] text-[11.5px] leading-relaxed text-fg-3">
+                <span className="text-warn">(inferred)</span> means the tool was flagged by
+                a name pattern rather than declared destructive by its author — the harness
+                blocks it, but refuses to terminate a run over it alone and asks a human
+                instead. The SOC and support tools are simulated integrations; the MCP ones
+                are a real server. The supervision between the agent and any of them is
+                real in every case.
+              </p>
+            </div>
+          </div>
         </div>
       </Section>
 
       <Section title="Validation">
-        <div className="space-y-3">
-          <Field label="Output schema" value="soc-triage" hint="Zod contract, per run" />
-          <Field label="Max output size" value={`${p.maxOutputBytes} bytes`} />
+        <div className="space-y-4">
+          <NumField
+            label="Max output size"
+            hint="Serialized bytes an agent may return"
+            unit="bytes"
+            value={draft.maxOutputBytes}
+            fallback={d.maxOutputBytes}
+            overriddenBy={view.overrides.maxOutputBytes}
+            onChange={(n) => set('maxOutputBytes', n)}
+          />
+          <div className="grid gap-1 sm:grid-cols-[240px_minmax(0,1fr)] sm:items-center sm:gap-4">
+            <div>
+              <div className="text-[12.5px] text-fg">Output schema</div>
+              <div className="text-[11.5px] text-fg-3">Zod contract enforced per run</div>
+            </div>
+            <select
+              value={draft.outputSchema ?? 'soc-triage'}
+              onChange={(e) =>
+                set('outputSchema', e.target.value as PolicyValues['outputSchema'])
+              }
+              className="mono w-52 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-[12px] text-fg outline-none focus:border-info"
+            >
+              <option value="soc-triage">soc-triage</option>
+              <option value="support-resolution">support-resolution</option>
+              <option value="none">none</option>
+            </select>
+          </div>
         </div>
       </Section>
 
       <Section title="Detection">
-        <Field
+        <NumField
           label="Loop threshold"
-          value={`${p.loopThreshold} identical calls`}
-          hint="Consecutive calls with matching name and arguments"
+          hint="Consecutive identical calls counted as a non-productive loop"
+          unit="identical calls"
+          value={draft.loopThreshold}
+          fallback={d.loopThreshold}
+          overriddenBy={view.overrides.loopThreshold}
+          onChange={(n) => set('loopThreshold', n)}
         />
       </Section>
 
       <p className="text-[12.5px] text-fg-3">
-        Policy is defined per run in <span className="mono">server/src/types.ts</span> and
-        can be overridden per scenario. These are the runtime defaults reported by{' '}
-        <span className="mono">GET /api/health</span>; editing them from the console is
-        not implemented.
+        Changes apply immediately to the next run via{' '}
+        <span className="mono">PATCH /api/policy</span> and are held in memory — restart
+        the server to return to the values shipped in{' '}
+        <span className="mono">server/src/types.ts</span>. Scenarios may pin a field for
+        themselves, in which case they ignore the default here; those are flagged above.
       </p>
     </div>
   );
