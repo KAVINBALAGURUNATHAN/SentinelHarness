@@ -160,12 +160,10 @@ try {
     await page.goto(`${BASE}/#/overview`, { waitUntil: 'domcontentloaded' });
     await wait(page, 1200);
 
+    // Overview quick-demo cards are labelled by outcome, not scenario name.
     for (const [label, tag, midMs] of [
-      ['Hallucinated tool', 'heal', 220],
-      ['Destructive tool', 'kill', 220],
-      // Hangs against a 4s budget — the only scenario slow enough to photograph
-      // the lifecycle mid-flight.
-      ['Hang / timeout', 'timeout', 1500],
+      ['Self-healed', 'heal', 220],
+      ['Killed', 'kill', 220],
     ]) {
       const ok = await clickRun(page, label);
       console.log(`click "${label}":`, ok);
