@@ -81,6 +81,31 @@ try {
     }
   }
 
+  if (MODE === 'review') {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1440, height: 950 });
+    await page.goto(`${BASE}/#/overview`, { waitUntil: 'domcontentloaded' });
+    await wait(page, 1200);
+
+    console.log('click Ambiguous:', await clickRun(page, 'Ambiguous tool'));
+    await wait(page, 2500);
+    await page.screenshot({ path: path.join(OUT, 'review-held.png'), fullPage: true });
+
+    // Click the human decision button by its label.
+    const decided = await page.evaluate(() => {
+      const btn = [...document.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('False positive'),
+      );
+      if (!btn) return false;
+      btn.click();
+      return true;
+    });
+    console.log('click False positive:', decided);
+    await wait(page, 1800);
+    await page.screenshot({ path: path.join(OUT, 'review-resolved.png'), fullPage: true });
+    await page.close();
+  }
+
   if (MODE === 'run') {
     const page = await browser.newPage();
     await page.setViewport({ width: 1440, height: 950 });

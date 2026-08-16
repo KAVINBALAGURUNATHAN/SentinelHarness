@@ -47,6 +47,9 @@ export const STATUS_TONE: Record<RunStatus, Tone> = {
   isolated: 'warn',
   escalated: 'warn',
   killed: 'danger',
+  // Blocked and paused. Amber, not red: nothing bad happened, but a person
+  // has to decide before anything irreversible does.
+  review: 'warn',
 };
 
 export const STATUS_LABEL: Record<RunStatus, string> = {
@@ -56,6 +59,7 @@ export const STATUS_LABEL: Record<RunStatus, string> = {
   isolated: 'Isolated',
   escalated: 'Escalated',
   killed: 'Killed',
+  review: 'Awaiting human review',
 };
 
 export const SEVERITY_TONE: Record<Severity, Tone> = {

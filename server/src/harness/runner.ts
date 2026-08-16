@@ -242,14 +242,40 @@ export async function superviseRun(opts: RunOptions): Promise<Run> {
     };
 
     if (severity === 'kill') {
+      const killFindings = findings.filter((f) => f.severity === 'kill');
+
+      /**
+       * The call was already blocked — that part is not in question, and
+       * blocking is cheap and reversible. What *is* in question is whether the
+       * harness may now take the irreversible steps: terminate the agent and
+       * page a human as though a real attack occurred.
+       *
+       * If every kill-severity finding is a fact, it decides. If any of them is
+       * an inference, it refuses to decide and hands the judgement to a human.
+       */
+      const uncertain = killFindings.filter((f) => f.confidence === 'uncertain');
+      if (uncertain.length) {
+        record(
+          run,
+          'review',
+          'kill',
+          `Held for human review — ${uncertain
+            .map((f) => f.reviewQuestion ?? f.message)
+            .join(' ')} The call was blocked and nothing was executed, but the harness is not confident enough to terminate on its own.`,
+          index,
+          { ...snapshot, uncertainFindings: uncertain },
+        );
+        run.status = 'review';
+        persist(run);
+        bus.emitEvent({ type: 'run:updated', runId: run.id, payload: run });
+        break;
+      }
+
       record(
         run,
         'kill',
         'kill',
-        findings
-          .filter((f) => f.severity === 'kill')
-          .map((f) => f.message)
-          .join('; '),
+        killFindings.map((f) => f.message).join('; '),
         index,
         snapshot,
       );
@@ -313,6 +339,57 @@ export async function superviseRun(opts: RunOptions): Promise<Run> {
 
   run.endedAt = Date.now();
   persist(run);
+  bus.emitEvent({ type: 'run:finished', runId: run.id, payload: run });
+  return run;
+}
+
+/**
+ * Resolve a run the harness refused to decide.
+ *
+ * The human is answering one question: was this a real violation? Their answer
+ * is recorded as its own audit event, distinct from anything the harness
+ * concluded — so the trail always shows who decided what, and on what basis.
+ */
+export function resolveReview(
+  runId: string,
+  decision: 'confirm' | 'override',
+  reviewer = 'operator',
+  note?: string,
+): Run | undefined {
+  const run = runsInMemory.get(runId) ?? auditStore.getRun(runId);
+  if (!run || run.status !== 'review') return undefined;
+
+  const attemptIndex = Math.max(0, run.attempts.length - 1);
+
+  if (decision === 'confirm') {
+    record(
+      run,
+      'human_decision',
+      'kill',
+      `${reviewer} confirmed the violation was real. Agent terminated.${note ? ` Note: ${note}` : ''}`,
+      attemptIndex,
+      { decision, reviewer, note },
+    );
+    run.status = 'killed';
+  } else {
+    // A false positive. The block still stood — nothing executed — but the
+    // agent is cleared, and the record says a human made that call.
+    record(
+      run,
+      'human_decision',
+      'ok',
+      `${reviewer} judged this a false positive. The call remained blocked, but the agent is cleared of a destructive-intent violation.${
+        note ? ` Note: ${note}` : ''
+      }`,
+      attemptIndex,
+      { decision, reviewer, note },
+    );
+    run.status = 'escalated';
+  }
+
+  run.endedAt = run.endedAt ?? Date.now();
+  runsInMemory.set(run.id, run);
+  auditStore.saveRun(run);
   bus.emitEvent({ type: 'run:finished', runId: run.id, payload: run });
   return run;
 }

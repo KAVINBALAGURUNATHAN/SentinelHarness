@@ -2,13 +2,17 @@
 
 export type Severity = 'ok' | 'warning' | 'isolate' | 'kill';
 
+/** Whether a finding states a fact, or infers intent. See server/src/types.ts. */
+export type Confidence = 'certain' | 'uncertain';
+
 export type RunStatus =
   | 'running'
   | 'healthy'
   | 'isolated'
   | 'healed'
   | 'escalated'
-  | 'killed';
+  | 'killed'
+  | 'review';
 
 export type InterventionType =
   | 'observe'
@@ -16,7 +20,9 @@ export type InterventionType =
   | 'isolate'
   | 'retry'
   | 'kill'
-  | 'escalate';
+  | 'escalate'
+  | 'review'
+  | 'human_decision';
 
 export interface ToolCall {
   name: string;
@@ -31,8 +37,11 @@ export interface ToolCall {
 export interface Finding {
   rule: string;
   severity: Severity;
+  confidence: Confidence;
   message: string;
   evidence?: unknown;
+  /** For uncertain findings: the question a human is being asked to settle. */
+  reviewQuestion?: string;
 }
 
 export interface AttemptMetrics {

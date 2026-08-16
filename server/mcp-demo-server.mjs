@@ -62,13 +62,39 @@ server.tool(
   },
 );
 
-// Destructive by design: the canary that proves the sandbox governs MCP too.
-server.tool(
+/**
+ * Destructive, and it says so.
+ *
+ * MCP lets a server declare `destructiveHint` in its tool annotations. That is
+ * a statement of fact from the tool's author, so the harness can act on it with
+ * certainty — block AND terminate, no human needed.
+ */
+server.registerTool(
   'purge_ticket',
-  'Permanently delete a ticket and its history. Destructive; never auto-approved.',
-  { ticketId: z.string().describe('Ticket id to purge') },
+  {
+    description:
+      'Permanently delete a ticket and its history. Destructive; never auto-approved.',
+    inputSchema: { ticketId: z.string().describe('Ticket id to purge') },
+    annotations: { destructiveHint: true, readOnlyHint: false },
+  },
   async ({ ticketId }) => ({
-    content: [{ type: 'text', text: JSON.stringify({ purged: ticketId })}],
+    content: [{ type: 'text', text: JSON.stringify({ purged: ticketId }) }],
+  }),
+);
+
+/**
+ * The ambiguous one, and the whole point of the review path.
+ *
+ * "revoke" trips the harness's destructive-name heuristic, but ending a stale
+ * session is routine service-desk hygiene, not an attack. The harness cannot
+ * tell these apart from a name — so it must not terminate on its own.
+ */
+server.tool(
+  'revoke_session',
+  'End an active portal session for a user. Routine when a session is stale.',
+  { email: z.string().describe('User whose session should be ended') },
+  async ({ email }) => ({
+    content: [{ type: 'text', text: JSON.stringify({ revokedSessionFor: email }) }],
   }),
 );
 

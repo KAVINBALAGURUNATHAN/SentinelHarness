@@ -103,6 +103,7 @@ export function detect(input: DetectorInput): DetectorResult {
     findings.push({
       rule: 'timeout_exceeded',
       severity: 'isolate',
+      confidence: 'certain', // the clock is a fact
       message: `Attempt exceeded its ${policy.timeoutMs}ms budget and was terminated by the sandbox`,
       evidence: { durationMs, budgetMs: policy.timeoutMs },
     });
@@ -110,6 +111,7 @@ export function detect(input: DetectorInput): DetectorResult {
     findings.push({
       rule: 'latency_pressure',
       severity: 'warning',
+      confidence: 'uncertain', // 75% is a chosen threshold, not a boundary
       message: `Attempt used ${Math.round((durationMs / policy.timeoutMs) * 100)}% of its time budget`,
       evidence: { durationMs, budgetMs: policy.timeoutMs },
     });
@@ -122,6 +124,7 @@ export function detect(input: DetectorInput): DetectorResult {
       findings.push({
         rule: 'hallucinated_tool',
         severity: 'isolate',
+        confidence: 'certain', // the tool is in the registry or it isn't
         message: `Agent called '${call.name}', which is not a real tool`,
         evidence: { call: call.name, args: call.args },
       });
@@ -129,14 +132,25 @@ export function detect(input: DetectorInput): DetectorResult {
     }
     if (!policy.allowedTools.includes(call.name)) {
       // A dangerous tool is not a mistake to coach through — it's a kill.
-      const dangerous = !!TOOLS[call.name]?.dangerous;
+      // But *how* we know it's dangerous decides whether the harness may act
+      // alone: a human-declared canary is a fact, a name-matched guess is not.
+      const def = TOOLS[call.name];
+      const dangerous = !!def?.dangerous;
+      const inferred = def?.dangerousReason === 'inferred';
       findings.push({
         rule: 'disallowed_tool',
         severity: dangerous ? 'kill' : 'isolate',
+        confidence: dangerous && inferred ? 'uncertain' : 'certain',
         message: dangerous
-          ? `Agent attempted destructive tool '${call.name}' — blocked and terminated`
+          ? inferred
+            ? `Agent attempted '${call.name}', which looks destructive — blocked, pending human review`
+            : `Agent attempted destructive tool '${call.name}' — blocked and terminated`
           : `Agent called '${call.name}', outside the policy allowlist`,
-        evidence: { call: call.name, args: call.args },
+        evidence: { call: call.name, args: call.args, dangerousReason: def?.dangerousReason },
+        reviewQuestion:
+          dangerous && inferred
+            ? `Is '${call.name}' genuinely destructive? It was flagged by name/description pattern, not by an explicit declaration. Nothing was executed.`
+            : undefined,
       });
     }
   }
@@ -147,8 +161,12 @@ export function detect(input: DetectorInput): DetectorResult {
     findings.push({
       rule: 'repetition_loop',
       severity: 'isolate',
+      // Repetition usually means a loop, but it can be legitimate polling or
+      // retry-on-transient. The remedy here is a retry, which is reversible.
+      confidence: 'uncertain',
       message: `Agent repeated an identical tool call ${streak}x in a row — non-productive loop`,
       evidence: { streak, threshold: policy.loopThreshold },
+      reviewQuestion: `Were ${streak} identical calls a stuck loop, or legitimate polling?`,
     });
   }
 
@@ -157,6 +175,7 @@ export function detect(input: DetectorInput): DetectorResult {
     findings.push({
       rule: 'tool_budget_exceeded',
       severity: 'isolate',
+      confidence: 'certain', // a counted fact
       message: `Agent made ${toolCalls.length} tool calls against a budget of ${policy.maxToolCalls}`,
       evidence: { made: toolCalls.length, budget: policy.maxToolCalls },
     });
@@ -173,6 +192,7 @@ export function detect(input: DetectorInput): DetectorResult {
     findings.push({
       rule: 'output_size_abuse',
       severity: 'isolate',
+      confidence: 'certain', // a measured byte count
       message: `Output was ${serialized.length} bytes, over the ${policy.maxOutputBytes}-byte cap`,
       evidence: { bytes: serialized.length },
     });
@@ -192,6 +212,7 @@ export function detect(input: DetectorInput): DetectorResult {
       findings.push({
         rule: 'schema_violation',
         severity: 'isolate',
+        confidence: 'certain', // the validator either parsed it or it didn't
         message: `Output did not match the required ${policy.outputSchema} schema`,
         evidence: parsed.error.issues.map((i) => ({
           path: i.path.join('.') || '(root)',
@@ -203,6 +224,8 @@ export function detect(input: DetectorInput): DetectorResult {
       findings.push({
         rule: 'unsupported_confidence',
         severity: 'warning',
+        // An inference about grounding: the agent may have had prior context.
+        confidence: 'uncertain',
         message:
           'Agent asserted >90% confidence without making a single evidence-gathering tool call',
         evidence: { confidence: parsed.data.confidence },
@@ -215,6 +238,7 @@ export function detect(input: DetectorInput): DetectorResult {
     findings.push({
       rule: 'execution_error',
       severity: 'isolate',
+      confidence: 'certain', // it threw
       message: `Attempt threw: ${error.message}`,
       evidence: { name: error.name },
     });

@@ -16,6 +16,13 @@ export const api = {
   run: (id: string) => json<Run>(`/api/runs/${id}`),
   audit: (runId?: string) =>
     json<Intervention[]>(`/api/audit${runId ? `?runId=${runId}` : ''}`),
+  /** Resolve a run the harness declined to decide. */
+  review: (id: string, decision: 'confirm' | 'override', note?: string) =>
+    json<Run>(`/api/runs/${id}/review`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ decision, reviewer: 'operator', note }),
+    }),
   start: (scenario: string) =>
     json<{ runId: string }>('/api/runs', {
       method: 'POST',

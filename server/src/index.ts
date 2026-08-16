@@ -8,7 +8,7 @@ import { auditStore } from './db.js';
 import { bus, type HarnessEvent } from './events.js';
 import { TOOLS } from './harness/tools.js';
 import { activeBridge, initMcp } from './mcp/bridge.js';
-import { getRun, listRuns, superviseRun } from './harness/runner.js';
+import { getRun, listRuns, resolveReview, superviseRun } from './harness/runner.js';
 import { DEFAULT_POLICY } from './types.js';
 
 const app = express();
@@ -111,6 +111,32 @@ app.post('/api/runs', async (req, res) => {
   );
 
   res.status(202).json({ runId, scenario: scenario.id });
+});
+
+/**
+ * Human-in-the-loop resolution for a run the harness declined to decide.
+ * `confirm` = the violation was real; `override` = false positive.
+ */
+app.post('/api/runs/:id/review', (req, res) => {
+  const decision = String(req.body?.decision ?? '');
+  if (decision !== 'confirm' && decision !== 'override') {
+    return res
+      .status(400)
+      .json({ error: "decision must be 'confirm' or 'override'" });
+  }
+
+  const run = resolveReview(
+    req.params.id,
+    decision,
+    typeof req.body?.reviewer === 'string' ? req.body.reviewer : undefined,
+    typeof req.body?.note === 'string' ? req.body.note : undefined,
+  );
+  if (!run) {
+    return res
+      .status(409)
+      .json({ error: 'run not found, or not awaiting review' });
+  }
+  res.json(run);
 });
 
 /** Live event stream for the dashboard. */

@@ -73,13 +73,23 @@ export async function connectMcpServer(opts?: {
 
     for (const tool of tools) {
       const description = tool.description ?? '';
-      const dangerous = looksDestructive(tool.name, description);
+
+      // Prefer what the server declares over what we can guess. MCP's
+      // `destructiveHint` is a statement from the tool's author — a fact the
+      // harness may act on. Our name heuristic is only an inference, and the
+      // controller must not terminate a run on an inference alone.
+      const declared =
+        (tool.annotations as { destructiveHint?: boolean } | undefined)
+          ?.destructiveHint === true;
+      const inferred = !declared && looksDestructive(tool.name, description);
+      const dangerous = declared || inferred;
       if (dangerous) dangerousToolNames.push(tool.name);
 
       const def: ToolDef = {
         name: tool.name,
         description: `[MCP] ${description}`,
         dangerous,
+        dangerousReason: declared ? 'declared' : inferred ? 'inferred' : undefined,
         run: async (toolArgs) => {
           const result = await client.callTool({
             name: tool.name,

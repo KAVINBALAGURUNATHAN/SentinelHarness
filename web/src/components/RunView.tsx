@@ -428,6 +428,96 @@ function Lifecycle({ run }: { run: Run }) {
  * about it". Deliberately the most prominent block after the header — a judge
  * should be able to read this alone and understand the product.
  */
+/**
+ * The decision the harness refused to make.
+ *
+ * Shown instead of a verdict when a run is held: the call was blocked, nothing
+ * executed, and a person now has to say whether the violation was real. This is
+ * the product's answer to "don't let an uncertain system act irreversibly."
+ */
+function ReviewPanel({
+  run,
+  onDecide,
+}: {
+  run: Run;
+  onDecide?: (decision: 'confirm' | 'override') => void;
+}) {
+  const [busy, setBusy] = useState<'confirm' | 'override' | null>(null);
+  const held = run.interventions.find((i) => i.type === 'review');
+  const uncertain = run.attempts
+    .flatMap((a) => a.findings)
+    .find((f) => f.confidence === 'uncertain' && f.severity === 'kill');
+  const blocked = run.attempts.flatMap((a) => a.toolCalls).find((c) => c.blocked);
+
+  const decide = async (decision: 'confirm' | 'override') => {
+    setBusy(decision);
+    try {
+      await onDecide?.(decision);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <section className="rounded-lg border border-line border-l-2 border-l-warn bg-panel">
+      <header className="border-b border-line px-4 py-3">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 className="text-[14px] font-semibold tracking-tight text-fg">
+            Awaiting human review
+          </h2>
+          <p className="text-[12.5px] text-fg-2">
+            The harness blocked the call but will not decide this one alone
+          </p>
+        </div>
+        <p className="mt-2 max-w-[86ch] text-[13px] leading-relaxed text-fg-2">
+          {uncertain?.reviewQuestion ??
+            held?.reason ??
+            'A rule fired, but the harness is not confident the violation was real.'}
+        </p>
+      </header>
+
+      <div className="px-4 py-3">
+        <DetailPanel
+          items={[
+            ...(blocked
+              ? [
+                  {
+                    label: 'Agent attempted',
+                    value: <span className="mono text-fg">{blocked.name}</span>,
+                  },
+                ]
+              : []),
+            {
+              label: 'Flagged by',
+              value: 'Name/description pattern — an inference, not a declaration',
+            },
+            { label: 'Executed', value: 'No — the call was blocked before dispatch' },
+            {
+              label: 'Why you are being asked',
+              value:
+                'Blocking is reversible and cheap. Terminating the agent and paging an operator is not, so the harness does not do it on a guess.',
+            },
+          ]}
+        />
+
+        {onDecide && (
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+            <Button variant="default" disabled={busy !== null} onClick={() => decide('confirm')}>
+              {busy === 'confirm' ? 'Recording…' : 'Confirm violation'}
+            </Button>
+            <Button variant="default" disabled={busy !== null} onClick={() => decide('override')}>
+              {busy === 'override' ? 'Recording…' : 'False positive — clear it'}
+            </Button>
+            <span className="text-[11.5px] text-fg-3">
+              Either way the decision is written to the audit log, attributed to you.
+            </span>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function InterventionSummary({ run }: { run: Run }) {
   const findings = run.attempts.flatMap((a) => a.findings);
   const lead =
@@ -742,11 +832,13 @@ export function RunView({
   run,
   onRunAgain,
   onViewAudit,
+  onDecide,
   busy,
 }: {
   run: Run | null;
   onRunAgain?: () => void;
   onViewAudit?: () => void;
+  onDecide?: (decision: 'confirm' | 'override') => void;
   busy?: boolean;
 }) {
   const elapsed = useElapsed(run);
@@ -779,7 +871,11 @@ export function RunView({
         />
         <Lifecycle key={run.id} run={run} />
       </div>
-      <InterventionSummary run={run} />
+      {run.status === 'review' ? (
+        <ReviewPanel run={run} onDecide={onDecide} />
+      ) : (
+        <InterventionSummary run={run} />
+      )}
 
       {/* Stretch both columns so their bottoms align regardless of attempt count. */}
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-stretch">

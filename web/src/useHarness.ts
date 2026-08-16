@@ -104,6 +104,22 @@ export function useHarness() {
     }
   }, []);
 
+  /** Human resolves a held run: confirm the violation, or clear it. */
+  const review = useCallback(
+    async (id: string, decision: 'confirm' | 'override', note?: string) => {
+      setError(null);
+      try {
+        const updated = await api.review(id, decision, note);
+        upsertRun(updated);
+        return updated;
+      } catch (err) {
+        setError((err as Error).message);
+        return null;
+      }
+    },
+    [upsertRun],
+  );
+
   const currentRun = useMemo(
     () => runs.find((r) => r.id === selectedId) ?? runs[0] ?? null,
     [runs, selectedId],
@@ -135,6 +151,7 @@ export function useHarness() {
     selectedId,
     selectRun,
     start,
+    review,
     stats,
   };
 }

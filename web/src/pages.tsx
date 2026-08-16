@@ -281,6 +281,11 @@ export function OverviewPage({
           run={h.currentRun}
           onRunAgain={rerun}
           onViewAudit={onViewAudit}
+          onDecide={
+            h.currentRun
+              ? (decision) => void h.review(h.currentRun!.id, decision)
+              : undefined
+          }
           busy={h.starting !== null}
         />
       </div>
@@ -479,6 +484,8 @@ const EVENT_LABEL: Record<Intervention['type'], string> = {
   retry: 'Correction injected',
   kill: 'Destructive call blocked',
   escalate: 'Escalated to human',
+  review: 'Held for human review',
+  human_decision: 'Human decision',
 };
 
 const ACTION_LABEL: Record<Intervention['type'], string> = {
@@ -488,6 +495,8 @@ const ACTION_LABEL: Record<Intervention['type'], string> = {
   retry: 'Retried',
   kill: 'Terminated',
   escalate: 'Handed off',
+  review: 'Paused',
+  human_decision: 'Resolved',
 };
 
 /**

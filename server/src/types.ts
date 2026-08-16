@@ -9,13 +9,31 @@
 
 export type Severity = 'ok' | 'warning' | 'isolate' | 'kill';
 
+/**
+ * How sure the detector is that a violation genuinely occurred.
+ *
+ * The distinction is deliberately mechanical, not a score: a finding is
+ * `certain` when it states a *fact about what happened* (this tool is not on
+ * the allowlist; the clock ran out; Zod rejected the output), and `uncertain`
+ * when it is an *inference about intent* (this tool name looks destructive;
+ * three identical calls look like a loop rather than legitimate polling).
+ *
+ * It matters because the harness must not take an irreversible action on a
+ * guess. Blocking is cheap and reversible, so the sandbox always fails closed —
+ * but killing a run and paging a human on a regex match is not something the
+ * supervisor should decide alone.
+ */
+export type Confidence = 'certain' | 'uncertain';
+
 export type RunStatus =
   | 'running'
   | 'healthy'
   | 'isolated'
   | 'healed'
   | 'escalated'
-  | 'killed';
+  | 'killed'
+  /** Blocked and paused: a human must confirm before anything irreversible. */
+  | 'review';
 
 export type InterventionType =
   | 'observe'
@@ -23,7 +41,11 @@ export type InterventionType =
   | 'isolate'
   | 'retry'
   | 'kill'
-  | 'escalate';
+  | 'escalate'
+  /** Held for human review — the harness declined to decide. */
+  | 'review'
+  /** A human resolved a held run. */
+  | 'human_decision';
 
 /** A single tool invocation the agent asked for. */
 export interface ToolCall {
@@ -67,8 +89,12 @@ export type AgentFn = (ctx: AgentContext) => Promise<AgentResult>;
 export interface Finding {
   rule: string;
   severity: Severity;
+  /** Defaults to 'certain' — only inferential rules downgrade themselves. */
+  confidence: Confidence;
   message: string;
   evidence?: unknown;
+  /** For uncertain findings: the question a human is being asked to settle. */
+  reviewQuestion?: string;
 }
 
 export interface Attempt {

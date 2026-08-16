@@ -103,6 +103,15 @@ export function narrateRun(run: Run): string {
     return 'The agent is running now. Every tool call it makes is being checked against policy before it can execute.';
   }
 
+  if (run.status === 'review') {
+    const blocked = run.attempts.flatMap((a) => a.toolCalls).find((c) => c.blocked);
+    return (
+      `The agent tried to call ${blocked?.name ?? 'a tool'}, which the harness flagged as possibly destructive — ` +
+      'but only by matching its name, which is a guess rather than a fact. ' +
+      'The call was blocked and nothing ran. Rather than terminate the agent on a guess, the harness paused and asked a human to decide.'
+    );
+  }
+
   const { text: problem, blocked } = describeProblem(run);
   const attempts = run.attempts.length;
 
