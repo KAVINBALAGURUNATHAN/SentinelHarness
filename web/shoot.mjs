@@ -78,8 +78,32 @@ try {
         // networkidle never fires: the console holds an open SSE stream.
         await page.goto(`${BASE}/#/${route}`, { waitUntil: 'domcontentloaded' });
         await wait(page, 900);
+
+        // A tall viewport is how we see a whole page at once, but a short page
+        // then trails several hundred px of dead background with the status
+        // chips stranded at the bottom of it — the layout pins them to the
+        // viewport, not the content. Measure what the page actually needs and
+        // shrink to it, so every capture is tight regardless of page length.
+        // `main` is a full-height flex pane, so its own scrollHeight is just the
+        // viewport and tells us nothing. The content's real extent is the
+        // furthest bottom edge among its children.
+        const needed = await page.evaluate(() => {
+          const main = document.querySelector('main');
+          if (!main || !main.children.length) return null;
+          const bottom = Math.max(
+            ...[...main.children].map((k) => k.getBoundingClientRect().bottom),
+          );
+          return Math.ceil(bottom + window.scrollY);
+        });
+        if (needed) {
+          const height = Math.max(700, Math.min(needed + 24, size.height));
+          await page.setViewport({ width: size.width, height });
+          await wait(page, 250);
+        }
+
         await page.screenshot({ path: path.join(OUT, `${size.name}-${route}.png`) });
         console.log('wrote', `${size.name}-${route}.png`);
+        await page.setViewport({ width: size.width, height: size.height });
       }
       await page.close();
     }
