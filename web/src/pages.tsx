@@ -477,8 +477,13 @@ function ruleFor(i: Intervention, h: Harness): string | null {
   return lead.rule;
 }
 
+const SEVERITY_FILTERS = ['all', 'kill', 'isolate', 'warning', 'ok'] as const;
+type SeverityFilter = (typeof SEVERITY_FILTERS)[number];
+
 export function AuditPage({ h }: { h: Harness }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [severity, setSeverity] = useState<SeverityFilter>('all');
+  const [query, setQuery] = useState('');
   const toggle = (key: string) =>
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -486,20 +491,84 @@ export function AuditPage({ h }: { h: Harness }) {
       return next;
     });
 
-  const rows = [...h.audit].sort((a, b) => b.ts - a.ts);
+  const all = [...h.audit].sort((a, b) => b.ts - a.ts);
+
+  // An audit trail you cannot query is just a wall of rows. Filtering is the
+  // difference between claiming the log is queryable and showing it: "every
+  // kill" is one click, and free text covers the run id, rule and reason at
+  // once so an operator does not have to know which field holds their term.
+  const needle = query.trim().toLowerCase();
+  const rows = all.filter((i) => {
+    if (severity !== 'all' && i.severity !== severity) return false;
+    if (!needle) return true;
+    const hay = [i.runId, i.reason, ruleFor(i, h) ?? '', EVENT_LABEL[i.type]]
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(needle);
+  });
+
+  const filtered = rows.length !== all.length;
 
   return (
-    <Section title={`Audit log · ${rows.length} events`} flush>
+    <Section
+      title={
+        filtered
+          ? `Audit log · ${rows.length} of ${all.length} events`
+          : `Audit log · ${all.length} events`
+      }
+      flush
+      action={
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-0.5 rounded-md border border-line p-0.5">
+            {SEVERITY_FILTERS.map((s) => (
+              <button
+                key={s}
+                onClick={() => setSeverity(s)}
+                className={`rounded px-2 py-0.5 text-[11px] transition-colors ${
+                  severity === s ? 'bg-overlay text-fg' : 'text-fg-3 hover:text-fg-2'
+                }`}
+              >
+                {s === 'all' ? 'All' : s}
+              </button>
+            ))}
+          </div>
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Filter run, rule or reason"
+            className="h-6 w-52 rounded-md border border-line bg-raised px-2 text-[12px] text-fg placeholder:text-fg-3 focus:border-line-strong focus:outline-none"
+          />
+          {filtered && (
+            <button
+              onClick={() => {
+                setSeverity('all');
+                setQuery('');
+              }}
+              className="text-[11px] text-fg-3 hover:text-fg-2"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      }
+    >
       <DataTable<Intervention>
         rows={rows}
         rowKey={(i) => i.id}
         expanded={expanded}
         onToggle={toggle}
         empty={
-          <EmptyState
-            title="No interventions recorded"
-            hint="Every isolate, retry, kill and escalation is written here."
-          />
+          all.length ? (
+            <EmptyState
+              title="No events match this filter"
+              hint={`${all.length} events are recorded. Widen the severity or clear the search.`}
+            />
+          ) : (
+            <EmptyState
+              title="No interventions recorded"
+              hint="Every isolate, retry, kill and escalation is written here."
+            />
+          )
         }
         renderExpanded={(i) => (
           <div className="space-y-3">
