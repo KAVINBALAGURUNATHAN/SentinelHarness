@@ -37,6 +37,9 @@ export const INTERVENTION_PLAIN: Record<string, string> = {
   retry: 'Told the agent exactly what it did wrong, then ran it again.',
   kill: 'Stopped the agent immediately.',
   escalate: 'Handed the incident to a human operator.',
+  review:
+    'Paused and asked a human, because the evidence was a guess rather than a fact.',
+  human_decision: 'A human settled the question. The verdict is recorded against them.',
 };
 
 /** What each lifecycle stage is for. Shown when a stage is opened. */

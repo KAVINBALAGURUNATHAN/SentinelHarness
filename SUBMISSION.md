@@ -91,22 +91,21 @@ an agent out of destructive intent. Read the intervention panel aloud; it's plai
 **Unauthorised refund**. Same harness, same rules, same audit trail — different allowlist
 and output contract. *"This is a runtime, not a SOC tool."*
 
-**2:00 – 2:30 · MCP.** Click **MCP destructive call**. *"These tools are real — a separate
+**2:00 – 2:15 · MCP.** Click **MCP destructive call**. *"These tools are real — a separate
 process, spoken to over the Model Context Protocol. The harness governs them identically."*
 
-**2:00 – 2:30 · The harness declining to decide.** Click **Human review**. The agent
+**2:15 – 2:45 · The harness declining to decide.** Click **Human review**. The agent
 called `revoke_session` through MCP. *"This one only matched a name pattern — and ending
 a stale session is routine. Blocking is cheap, so it blocked. But terminating an agent
 and paging an operator isn't, so it refused to do that on a guess and asked a human."*
 Click **False positive — clear it**. *"That decision is now in the audit log with my name
 on it."*
 
-**2:30 – 2:45 · The policy is real.** Open **Policy**, untick `search_siem_logs`, save.
-Re-run **Self-healed** — it now escalates, because the corrective retry can't reach the
-tool it needs. *"Same agent, same scenario, different boundary."* Reset afterwards.
-
-**2:45 – 2:55 · The audit trail.** Open **Audit**. Time, run, event, rule, severity,
-action. Expand a row to the state snapshot. Optionally: `npm run audit` in a terminal.
+**2:45 – 2:55 · The policy is real, and the audit trail is real.** Open **Policy**, untick
+`search_siem_logs`, save. Re-run **Self-healed** — it now escalates, because the corrective
+retry can't reach the tool it needs. *"Same agent, same scenario, different boundary."*
+Reset afterwards. Then open **Audit**: time, run, event, rule, severity, action; expand a
+row to the state snapshot. Optionally: `npm run audit` in a terminal.
 
 **2:55 – 3:00 · Land it.** *"The agent is never trusted. The harness is — and when even
 the harness isn't sure, it asks you."*
@@ -180,9 +179,11 @@ letting an agent touch production.
 
 **What it does.** SentinelHarness is a supervised runtime for autonomous agents. It
 wraps any agent function, gives it a policy (time budget, tool allowlist, call budget,
-output contract), and intercepts every tool call before dispatch. Ten deterministic
+output contract), and intercepts every tool call before dispatch. Eleven deterministic
 rules detect timeouts, loops, hallucinated tools, disallowed tools, resource abuse,
-schema violations and crashes. On a recoverable violation it snapshots state, converts
+schema violations and crashes — including model tokens, so an agent that burns real
+money looping is caught as resource abuse rather than billed for it. On a recoverable
+violation it snapshots state, converts
 the finding into imperative corrective instructions, and re-runs the agent — self-healing.
 On destructive intent it terminates immediately and escalates. Everything lands in a
 SQLite audit trail.
@@ -200,9 +201,14 @@ enough to actually change the next attempt: generic scolding does nothing, so we
 the validator's own errors back verbatim. And keeping detection explainable — no model
 judges the model, because "the AI decided" is not an audit trail.
 
-**What we learned.** Repair beats retry. A plain retry re-runs a failing agent with
-identical inputs and gets an identical failure; telling the agent exactly what it broke
-changes the outcome on attempt two, consistently.
+**What we learned.** Repair beats retry — a plain retry re-runs a failing agent with
+identical inputs and gets an identical failure, while telling the agent exactly what it
+broke changes the outcome on attempt two, consistently. And detection that can only *ask*
+an agent to stop isn't supervision: our loop rule reported the loop perfectly and the
+model looped anyway, because the prompt told it to. Every rule needs an enforcement point.
+We also learned that misbehaviour is expensive in a way nobody instruments — a single
+looping agent cost a fifth of a day's token budget before producing a wrong answer, which
+is why token spend became a supervised resource like any other.
 
 **What's next.** Move the sandbox out of process into a `worker_thread` with a memory
 cap; add a semantic judge for confident-but-wrong answers that pass every structural
@@ -214,25 +220,34 @@ better-sqlite3, zod, groq, llama-3.3-70b, model-context-protocol, server-sent-ev
 
 ---
 
-## 9-day plan to submission
+## Run-up to submission (deadline 25 Aug)
 
-| Day | Task |
+| Task | State |
 |---|---|
-| 1 | ~~Add key, verify LLM scenarios~~ **done** — see the reliability table above |
-| 2 | Record the 3-minute demo video (script above); do 2–3 takes |
-| 3 | Push to a public GitHub repo; check README renders; confirm a clean clone runs |
-| 4 | Devpost writeup from the draft above; add 4–5 screenshots |
-| 5 | Buffer — have one person who has never seen it try the demo cold |
-| 6–9 | Slack for slippage. Do not add features. |
+| Add key, verify LLM scenarios | ✅ done — see the reliability table above |
+| Push to GitHub (`KAVINBALAGURUNATHAN/SentinelHarness`) | ✅ done, currently **private** |
+| Re-verify `llm_loop` once the quota resets | ⏳ `npm run verify:llm 3 llm_loop` |
+| Rotate the Groq key, then flip the repo public | ⏳ **do in that order** |
+| Record the 3-minute demo video (script above); 2–3 takes | ⏳ |
+| Devpost writeup from the draft above; attach the 6 screenshots | ⏳ |
+| Have someone who has never seen it try the demo cold | ⏳ |
+| Everything after that is slack. **Do not add features.** | — |
+
+Flip the repo public with:
+
+```
+gh repo edit KAVINBALAGURUNATHAN/SentinelHarness --visibility public --accept-visibility-change-consequences
+```
 
 ### Pre-submission checklist
+- [ ] **Groq key rotated** — the original was pasted into a chat transcript
 - [ ] Public repo, clean `git clone && npm install && npm run dev` on a fresh machine
 - [ ] `.env` is gitignored; `.env.example` committed; **no real key in history**
 - [ ] Demo video ≤ 3 min, uploaded to YouTube/Vimeo, link on Devpost
 - [ ] Screenshots: overview, a heal, a kill, the audit log
 - [ ] Track 3 selected; team ≤ 2
 - [ ] README architecture diagram renders on GitHub
-- [ ] `npm run smoke` output pasted into the README as evidence
+- [x] `npm run smoke` output pasted into the README as evidence
 
 ---
 
@@ -268,6 +283,13 @@ control plane that lets you disable the control isn't one.
 gate rather than a security boundary — it reliably stops a misbehaving agent, not
 malicious code sharing the event loop. The fix is dispatching tool execution into a
 worker thread, which is a single-function change because the dispatch is one line.
+
+**"What does supervision cost?"** Almost nothing — the rules are pure functions over data
+the runtime already has, so overhead is microseconds against a multi-second model call.
+The interesting direction is the other one: supervision *saves* money. We measured a
+looping agent burning ~20k tokens across three supervised attempts before answering
+wrongly. `maxTokens` is now a policy limit like any other, so that run is stopped as
+resource abuse instead of invoiced.
 
 **"How is this different from guardrails libraries?"** Guardrails filter text.
 SentinelHarness governs *actions* — the tool call, before it executes — and closes the

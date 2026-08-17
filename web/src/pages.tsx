@@ -19,7 +19,7 @@ import {
   ms,
   shortId,
 } from './components/ui';
-import { FLOW_STEPS } from './explain';
+import { FLOW_STEPS, INTERVENTION_PLAIN } from './explain';
 import type { Harness } from './useHarness';
 import type {
   Intervention,
@@ -510,6 +510,9 @@ export function AuditPage({ h }: { h: Harness }) {
                 { label: 'Attempt', value: String(i.attemptIndex + 1) },
                 { label: 'Recorded', value: new Date(i.ts).toISOString() },
                 { label: 'Reason', value: i.reason },
+                ...(INTERVENTION_PLAIN[i.type]
+                  ? [{ label: 'In plain terms', value: INTERVENTION_PLAIN[i.type]! }]
+                  : []),
               ]}
             />
             {i.snapshot != null && (

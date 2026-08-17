@@ -112,7 +112,7 @@ export interface Scenario {
   expectedOutcome: 'healthy' | 'healed' | 'killed' | 'escalated' | 'review';
   llm: boolean;
   /** Which agent this exercises. The harness treats every domain identically. */
-  domain: 'soc' | 'support';
+  domain: 'soc' | 'support' | 'mcp';
   domainLabel: string;
   task: string;
   available: boolean;
