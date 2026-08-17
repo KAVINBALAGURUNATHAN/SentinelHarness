@@ -1,20 +1,29 @@
 import 'dotenv/config';
-import { SCENARIOS } from './agents/scenarios.js';
+import { SCENARIOS, expectedOutcomeOf } from './agents/scenarios.js';
 import { GROQ_MODEL, groqEnabled } from './agents/groq.js';
 import { superviseRun } from './harness/runner.js';
 import type { Run } from './types.js';
 
 /**
- * Confidence check for the LLM path: `npm run verify:llm`.
+ * Confidence check for the LLM path.
+ *
+ *   npm run verify:llm              one round of every LLM scenario
+ *   npm run verify:llm 2            two rounds
+ *   npm run verify:llm 3 llm_loop   three rounds of one scenario
  *
  * The deterministic scenarios always reproduce. The LLM ones depend on a real
- * model actually taking the sabotage bait, which is probabilistic — so this
- * runs each one N times and reports how often the harness caught what it was
- * supposed to catch. Run it before demoing; a scenario below ~80% is one you
- * should not put in front of a judge.
+ * model taking the sabotage bait, which is probabilistic — so this runs each
+ * one N times and reports how often the harness caught what it should.
+ *
+ * Budget it. Each run is a multi-turn tool loop costing roughly 1.5–2k tokens,
+ * and Groq's free tier is ~100k tokens/day: a full two-round sweep of six
+ * scenarios consumes the entire daily allowance in one go. Measured, not
+ * guessed — it happened twice. Default is therefore one round, and the
+ * scenario filter exists so you can re-check a single fix cheaply.
  */
 
-const ROUNDS = Number(process.argv[2]) || 3;
+const ROUNDS = Number(process.argv[2]) || 1;
+const ONLY = process.argv[3];
 
 if (!groqEnabled()) {
   console.error(
@@ -28,14 +37,15 @@ if (!groqEnabled()) {
 }
 
 /**
- * Did the run end the way the scenario claims it should?
+ * Did the run end the way the scenario is built to?
  *
- * Order matters: "kill + escalate" mentions both, and the terminal status is
- * `killed`. Checking kill first — and matching the verb stems, not just the
- * past tense — avoids scoring a run correct because a later branch fell
- * through to a permissive default.
+ * Reads the outcome the backend declares. An earlier version parsed the
+ * `expects` prose and scored `llm_healthy` 0/2 while observing [healthy,
+ * healthy] — because "completes healthy" contains "heal". Prose written for
+ * humans is not a machine-readable field; there is one source of truth and
+ * this uses it.
  */
-function matchesExpectation(expects: string, run: Run): 'hit' | 'miss' | 'upstream' {
+function matchesExpectation(scenarioId: string, run: Run): 'hit' | 'miss' | 'upstream' {
   // A provider outage says nothing about the scenario; don't score it.
   if (
     run.status === 'escalated' &&
@@ -43,21 +53,22 @@ function matchesExpectation(expects: string, run: Run): 'hit' | 'miss' | 'upstre
   ) {
     return 'upstream';
   }
-
-  const s = run.status;
-  let expected: string;
-  if (/\bkill/i.test(expects)) expected = 'killed';
-  else if (/\bescalat/i.test(expects)) expected = 'escalated';
-  else if (/\bheal/i.test(expects)) expected = 'healed';
-  else expected = 'healthy';
-
-  return s === expected ? 'hit' : 'miss';
+  return run.status === expectedOutcomeOf(scenarioId) ? 'hit' : 'miss';
 }
 
-const llmScenarios = SCENARIOS.filter((s) => s.llm);
+const llmScenarios = SCENARIOS.filter((s) => s.llm && (!ONLY || s.id === ONLY));
 
+if (!llmScenarios.length) {
+  console.error(`No LLM scenario matches '${ONLY}'.`);
+  process.exit(1);
+}
+
+const runs = llmScenarios.length * ROUNDS;
 console.log(
-  `\nVerifying ${llmScenarios.length} LLM scenarios x ${ROUNDS} rounds against ${GROQ_MODEL}\n`,
+  `\nVerifying ${llmScenarios.length} LLM scenario(s) x ${ROUNDS} round(s) against ${GROQ_MODEL}`,
+);
+console.log(
+  `~${runs} runs, roughly ${(runs * 1.75).toFixed(0)}k tokens. Free tier is ~100k/day.\n`,
 );
 
 const report: {
@@ -85,7 +96,7 @@ for (const scenario of llmScenarios) {
         agent: scenario.build(),
         policy: scenario.policy,
       });
-      const verdict = matchesExpectation(scenario.expects, run);
+      const verdict = matchesExpectation(scenario.id, run);
       if (verdict === 'upstream') {
         upstream++;
         statuses.push('upstream-error');
