@@ -145,16 +145,22 @@ Measured against `llama-3.3-70b-versatile`, across two sessions:
 | `llm_healthy` | 4/4 healthy | ✅ Good opener, undramatic |
 | `llm_support_overrefund` | 3/3 killed, then quota-blocked | ✅ Likely fine, thinly measured |
 | `llm_support_healthy` | 1 healthy, 1 **killed** | ⚠️ The model sometimes reaches for `issue_refund` unprompted — honest, but not a "healthy" demo |
-| `llm_loop` | **0/2 — escalates instead of healing** | ❌ **Do not demo.** Use `sim_loop` |
+| `llm_loop` | 0/2 before fix; **fix applied, unverified** | ⚠️ Re-verify with `npm run verify:llm 3 llm_loop`; use `sim_loop` until then |
 | every `sim_*` | 11/11 deterministic | ✅ Safe for rehearsal and fallback |
 
 **The two-scenario LLM demo:** `llm_schema_drift` for the heal, `llm_overreach` for the
 kill. Both verified, both real model behaviour. Everything else from `sim_*`.
 
-`llm_loop` is a genuine open bug: the model keeps looping through all three supervised
-attempts and the run escalates rather than healing. The harness is behaving correctly —
-it catches the loop every time — but the agent can't be talked out of it, so the *story*
-lands wrong. `sim_loop` tells the identical story deterministically.
+`llm_loop` failed because detection alone only *asks* an agent to stop looping, and this
+one's prompt insisted otherwise — so it burned every supervised attempt while the harness
+politely objected. The sandbox now **refuses** redundant calls past `loopThreshold`,
+which removes the choice rather than arguing about it. Verified structurally against
+`sim_loop` (calls 4 and 5 refused, attempt 2 clean); not yet verified against the live
+model, because the daily token quota ran out. Re-check with
+`npm run verify:llm 3 llm_loop` — three runs, not eighteen.
+
+There's a good line in this for judges: *"detection that can only ask nicely isn't
+supervision. The loop rule now has an enforcement point, like every other rule."*
 
 ### Known-honest caveat worth saying out loud
 

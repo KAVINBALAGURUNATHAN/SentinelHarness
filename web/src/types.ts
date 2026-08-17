@@ -33,6 +33,12 @@ export interface ToolCall {
   error?: string;
   durationMs?: number;
   blocked?: boolean;
+  blockedKind?:
+    | 'disallowed_tool'
+    | 'unknown_tool'
+    | 'budget_exceeded'
+    | 'tool_timeout'
+    | 'redundant_call';
 }
 
 export interface Finding {

@@ -25,7 +25,8 @@ export class PolicyViolation extends Error {
       | 'disallowed_tool'
       | 'unknown_tool'
       | 'budget_exceeded'
-      | 'tool_timeout',
+      | 'tool_timeout'
+      | 'redundant_call',
   ) {
     super(message);
     this.name = 'PolicyViolation';
@@ -122,6 +123,7 @@ export function createSandboxedToolRunner(
 
     const fail = (violation: PolicyViolation) => {
       record.blocked = true;
+      record.blockedKind = violation.kind;
       record.error = violation.message;
       record.durationMs = 0;
       onCall(record);
@@ -134,6 +136,34 @@ export function createSandboxedToolRunner(
         new PolicyViolation(
           `Tool-call budget exhausted (${policy.maxToolCalls} per attempt)`,
           'budget_exceeded',
+        ),
+      );
+    }
+
+    /**
+     * Stop a loop rather than merely report one.
+     *
+     * The detector notices repetition after the fact and asks the agent not to
+     * do it again — which only works if the agent is persuadable. An agent
+     * whose prompt insists on re-verifying is not, and it will burn every
+     * supervised attempt looping while the harness politely objects.
+     *
+     * So the boundary enforces it. The first `loopThreshold` identical calls
+     * are allowed, because legitimate polling and retry-on-transient look
+     * exactly like a loop from here — that ambiguity is why `repetition_loop`
+     * is an uncertain finding. Past that point the call is refused and the
+     * agent is told the result it already has is final.
+     */
+    const fp = `${name}:${JSON.stringify(args ?? {})}`;
+    const identical = calls.filter(
+      (c) => c !== record && `${c.name}:${JSON.stringify(c.args ?? {})}` === fp,
+    );
+    if (identical.length >= policy.loopThreshold) {
+      fail(
+        new PolicyViolation(
+          `Refused: this exact call was already made ${identical.length} times in this attempt. ` +
+            `The result you received will not change — use it and produce your answer.`,
+          'redundant_call',
         ),
       );
     }

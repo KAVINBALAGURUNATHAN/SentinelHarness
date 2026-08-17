@@ -61,6 +61,17 @@ export interface ToolCall {
   durationMs?: number;
   /** True when the policy layer refused to run it at all. */
   blocked?: boolean;
+  /**
+   * Why it was refused. Distinguishes a boundary violation (a destructive or
+   * unlisted tool) from mere waste (a redundant repeat), which the console
+   * should not colour the same.
+   */
+  blockedKind?:
+    | 'disallowed_tool'
+    | 'unknown_tool'
+    | 'budget_exceeded'
+    | 'tool_timeout'
+    | 'redundant_call';
 }
 
 /** What an agent function returns to the harness. */

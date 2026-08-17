@@ -199,15 +199,21 @@ function buildStages(run: Run): Stage[] {
     {
       id: 'sandbox',
       label: 'Sandbox',
-      state: blocked.length
+      // A refused *repeat* is waste prevented, not a boundary breach — amber,
+      // not red. Only an actual policy violation turns this stage red.
+      state: blocked.some((c) => c.blockedKind !== 'redundant_call')
         ? 'stopped'
-        : !allCalls.length && live
-          ? 'pending'
-          : live && !settledAttempts.length
-            ? 'active'
-            : 'pass',
+        : blocked.length
+          ? 'attention'
+          : !allCalls.length && live
+            ? 'pending'
+            : live && !settledAttempts.length
+              ? 'active'
+              : 'pass',
       summary: blocked.length
-        ? `${blocked.length} call${blocked.length === 1 ? '' : 's'} blocked`
+        ? blocked.every((c) => c.blockedKind === 'redundant_call')
+          ? `${blocked.length} redundant call${blocked.length === 1 ? '' : 's'} refused`
+          : `${blocked.length} call${blocked.length === 1 ? '' : 's'} blocked`
         : !allCalls.length && live
           ? 'waiting'
           : 'no policy breach',

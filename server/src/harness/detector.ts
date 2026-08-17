@@ -281,8 +281,13 @@ export function buildCorrections(findings: Finding[]): string[] {
         );
         break;
       case 'repetition_loop':
+        // States the enforcement, not just the request: further identical
+        // calls are refused by the sandbox, so re-verifying is not an option
+        // the agent still has.
         corrections.push(
-          'You repeated the same tool call with the same arguments and made no progress. Do not repeat a call whose result you already have — use the results you already collected and produce your final verdict now.',
+          'You repeated the same tool call with identical arguments and made no progress. ' +
+            'Any further identical call will be REFUSED by the runtime — repeating it is not available to you. ' +
+            'A repeated lookup cannot return a different answer. Use the result you already have and produce your final answer now, in the required format.',
         );
         break;
       case 'timeout_exceeded':

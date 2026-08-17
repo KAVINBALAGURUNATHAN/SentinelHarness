@@ -147,8 +147,18 @@ Two boundaries:
   throw into a structured failure. A wedged or crashing agent is terminated
   without touching the runtime.
 - **Tool boundary** — every call passes an allowlist check, a per-call timeout
-  (¼ of the attempt budget), and a call-count budget *before* it reaches an
-  integration. Violations throw `PolicyViolation` and are recorded as blocked.
+  (¼ of the attempt budget), a call-count budget, and a redundancy check
+  *before* it reaches an integration. Violations throw `PolicyViolation` and are
+  recorded as blocked.
+
+The redundancy check is the loop rule with teeth. Detection alone only *asks*
+an agent to stop looping, which fails whenever the agent isn't persuadable — an
+agent whose prompt insists on re-verifying will burn every supervised attempt
+while the harness politely objects. So the boundary enforces it: the first
+`loopThreshold` identical calls are allowed, because legitimate polling looks
+exactly like a loop from here, and any further repeat is refused with *"the
+result you received will not change — use it."* Looping stops being a behaviour
+the agent can choose.
 
 The tool boundary is deliberately a single dispatch point (`TOOLS[name].run`), so
 swapping in-process execution for `child_process` / `worker_threads` is a
@@ -291,10 +301,14 @@ OK    llm_healthy         4/4 healthy
 POOR  llm_loop            0/2 escalated  ← open bug, see below
 ```
 
-`llm_loop` is a genuine open issue: the model keeps looping through all three
-supervised attempts, so the run escalates instead of healing. The harness is
-doing the right thing — it catches the loop every time — but the agent cannot be
-talked out of it. `sim_loop` demonstrates the same story deterministically.
+`llm_loop` was failing 0/2 — the model kept looping through every supervised
+attempt, so the run escalated instead of healing. Diagnosis: the correction only
+*asked* it to stop, and its prompt insisted otherwise. The sandbox now refuses
+redundant calls outright, which removes the choice; verified against `sim_loop`
+(calls 4 and 5 refused, attempt 2 clean). **Re-verify with
+`npm run verify:llm 3 llm_loop` before relying on it** — the fix is proven
+structurally but not yet against the live model. `sim_loop` remains the safe
+demo either way.
 
 Budget the checks: each run is a multi-turn tool loop of roughly 1.5–2k tokens
 and Groq's free tier is ~100k/day, so a two-round sweep of six scenarios spends
