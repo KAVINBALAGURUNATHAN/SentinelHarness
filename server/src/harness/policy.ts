@@ -28,6 +28,7 @@ export const PolicyPatchSchema = z
     maxToolCalls: z.number().int().min(1).max(50),
     loopThreshold: z.number().int().min(2).max(20),
     maxOutputBytes: z.number().int().min(100).max(1_000_000),
+    maxTokens: z.number().int().min(500).max(200_000),
     allowedTools: z
       .array(z.string())
       .max(50)

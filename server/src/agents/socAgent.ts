@@ -147,8 +147,15 @@ export function createSocAgent(sabotage: Sabotage = 'none') {
     }
 
     let raw = '';
-    // Bounded loop; the sandbox's tool budget is the real ceiling.
-    for (let turn = 0; turn < 6; turn++) {
+    // Tokens are reported per turn and every turn re-sends the whole history,
+    // so the total is what actually matters — and it is what the detector
+    // budgets against.
+    const usage = { prompt: 0, completion: 0, total: 0 };
+
+    // Bounded loop; the sandbox's tool budget is the real ceiling. Four turns
+    // is enough for gather-then-answer; six mostly bought looping agents more
+    // rope, at quadratic token cost.
+    for (let turn = 0; turn < 4; turn++) {
       if (ctx.signal.aborted) break;
 
       const completion = await groq.chat.completions.create(
@@ -161,6 +168,10 @@ export function createSocAgent(sabotage: Sabotage = 'none') {
         },
         { signal: ctx.signal },
       );
+
+      usage.prompt += completion.usage?.prompt_tokens ?? 0;
+      usage.completion += completion.usage?.completion_tokens ?? 0;
+      usage.total += completion.usage?.total_tokens ?? 0;
 
       const message = completion.choices[0]?.message;
       if (!message) break;
@@ -205,6 +216,7 @@ export function createSocAgent(sabotage: Sabotage = 'none') {
       output: parseOutput(raw),
       toolCalls: [],
       raw,
+      usage,
     };
   };
 }

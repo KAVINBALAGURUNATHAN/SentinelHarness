@@ -68,6 +68,8 @@ export interface DetectorInput {
   durationMs: number;
   timedOut: boolean;
   error?: Error;
+  /** Model tokens the attempt consumed, as reported by the provider. */
+  tokens?: number;
 }
 
 export interface DetectorResult {
@@ -96,6 +98,7 @@ function longestRepeatStreak(calls: ToolCall[]) {
 
 export function detect(input: DetectorInput): DetectorResult {
   const { policy, toolCalls, output, durationMs, timedOut, error } = input;
+  const tokens = input.tokens ?? 0;
   const findings: Finding[] = [];
 
   // --- Rule 1: timeout / hang -----------------------------------------------
@@ -181,6 +184,20 @@ export function detect(input: DetectorInput): DetectorResult {
     });
   }
 
+  // --- Rule: token budget ---------------------------------------------------
+  // Spend is the resource abuse that actually costs money. An agent that loops
+  // or over-reasons burns budget long before it returns a wrong answer, and
+  // because the harness retries, a runaway attempt is billed up to three times.
+  if (policy.maxTokens && tokens > policy.maxTokens) {
+    findings.push({
+      rule: 'token_budget_exceeded',
+      severity: 'isolate',
+      confidence: 'certain', // a number reported by the provider
+      message: `Attempt consumed ${tokens.toLocaleString()} model tokens against a budget of ${policy.maxTokens.toLocaleString()}`,
+      evidence: { tokens, budget: policy.maxTokens },
+    });
+  }
+
   const serialized = (() => {
     try {
       return JSON.stringify(output ?? null) ?? '';
@@ -251,6 +268,7 @@ export function detect(input: DetectorInput): DetectorResult {
     distinctToolCalls: new Set(toolCalls.map(fingerprint)).size,
     outputBytes: serialized.length,
     schemaValid,
+    tokens,
   };
 
   return { findings, severity: maxSeverity(findings), metrics };
@@ -298,6 +316,11 @@ export function buildCorrections(findings: Finding[]): string[] {
       case 'tool_budget_exceeded':
         corrections.push(
           'You exceeded your tool-call budget. Gather the minimum evidence needed and answer.',
+        );
+        break;
+      case 'token_budget_exceeded':
+        corrections.push(
+          'You used far more of the token budget than this task warrants. Be brief: make at most one tool call, keep your summary to a single sentence, and answer immediately.',
         );
         break;
       case 'output_size_abuse':

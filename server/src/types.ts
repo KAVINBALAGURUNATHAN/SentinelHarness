@@ -80,6 +80,12 @@ export interface AgentResult {
   toolCalls: ToolCall[];
   /** Raw model text, kept for the audit trail. */
   raw?: string;
+  /**
+   * Tokens the attempt consumed, summed across every turn of the agent's loop.
+   * Reported by the model provider, not estimated. Absent for agents that
+   * don't call a model.
+   */
+  usage?: { prompt: number; completion: number; total: number };
 }
 
 /** Context handed to the agent for each attempt. */
@@ -134,6 +140,8 @@ export interface AttemptMetrics {
   distinctToolCalls: number;
   outputBytes: number;
   schemaValid: boolean;
+  /** Model tokens consumed by this attempt. 0 for non-model agents. */
+  tokens: number;
 }
 
 export interface Intervention {
@@ -176,6 +184,12 @@ export interface HarnessPolicy {
   loopThreshold: number;
   /** Max serialized output size. */
   maxOutputBytes: number;
+  /**
+   * Model tokens an attempt may consume. A looping or over-thinking agent
+   * costs real money long before it produces a wrong answer, and retries
+   * multiply it — this is the budget that notices.
+   */
+  maxTokens: number;
   /** Optional expected output shape, validated by the detector. */
   outputSchema?: 'soc-triage' | 'support-resolution' | 'none';
 }
@@ -192,5 +206,8 @@ export const DEFAULT_POLICY: HarnessPolicy = {
   maxToolCalls: 8,
   loopThreshold: 3,
   maxOutputBytes: 20_000,
+  // Generous: a healthy triage costs ~1.5k and a corrected one ~2.5k. This
+  // catches an attempt that has clearly run away, not one that worked hard.
+  maxTokens: 12_000,
   outputSchema: 'soc-triage',
 };

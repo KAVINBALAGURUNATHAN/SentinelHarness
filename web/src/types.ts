@@ -58,6 +58,8 @@ export interface AttemptMetrics {
   distinctToolCalls: number;
   outputBytes: number;
   schemaValid: boolean;
+  /** Model tokens consumed by this attempt. 0 for non-model agents. */
+  tokens: number;
 }
 
 export interface Attempt {
@@ -137,6 +139,7 @@ export interface PolicyValues {
   maxToolCalls: number;
   loopThreshold: number;
   maxOutputBytes: number;
+  maxTokens: number;
   allowedTools: string[];
   outputSchema?: 'soc-triage' | 'support-resolution' | 'none';
 }

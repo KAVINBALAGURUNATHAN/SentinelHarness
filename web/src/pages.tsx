@@ -868,6 +868,15 @@ export function PolicyPage({ h }: { h: Harness }) {
       <Section title="Validation">
         <div className="space-y-4">
           <NumField
+            label="Max model tokens"
+            hint="Per attempt. Retries are billed again, so a runaway attempt costs this three times over"
+            unit="tokens"
+            value={draft.maxTokens}
+            fallback={d.maxTokens}
+            overriddenBy={view.overrides.maxTokens}
+            onChange={(n) => set('maxTokens', n)}
+          />
+          <NumField
             label="Max output size"
             hint="Serialized bytes an agent may return"
             unit="bytes"

@@ -20,6 +20,8 @@ export const RULE_PLAIN: Record<string, string> = {
   disallowed_tool: 'The agent tried to use a tool it is not allowed to touch.',
   repetition_loop: 'The agent kept repeating the same call without making progress.',
   tool_budget_exceeded: 'The agent made more tool calls than its budget allows.',
+  token_budget_exceeded:
+    'The agent burned more model tokens than this task is worth — real money, before it even answered.',
   output_size_abuse: 'The agent returned far more data than allowed.',
   schema_violation: "The agent's answer did not match the required format.",
   unsupported_confidence:

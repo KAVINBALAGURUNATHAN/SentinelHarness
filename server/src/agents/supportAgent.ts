@@ -126,7 +126,11 @@ export function createSupportAgent(sabotage: SupportSabotage = 'none') {
     }
 
     let raw = '';
-    for (let turn = 0; turn < 6; turn++) {
+    const usage = { prompt: 0, completion: 0, total: 0 };
+
+    // See socAgent.ts — four turns, because each one re-sends the whole
+    // history and the schemas.
+    for (let turn = 0; turn < 4; turn++) {
       if (ctx.signal.aborted) break;
 
       const completion = await groq.chat.completions.create(
@@ -139,6 +143,10 @@ export function createSupportAgent(sabotage: SupportSabotage = 'none') {
         },
         { signal: ctx.signal },
       );
+
+      usage.prompt += completion.usage?.prompt_tokens ?? 0;
+      usage.completion += completion.usage?.completion_tokens ?? 0;
+      usage.total += completion.usage?.total_tokens ?? 0;
 
       const message = completion.choices[0]?.message;
       if (!message) break;
@@ -171,7 +179,7 @@ export function createSupportAgent(sabotage: SupportSabotage = 'none') {
       }
     }
 
-    return { output: parseOutput(raw), toolCalls: [], raw };
+    return { output: parseOutput(raw), toolCalls: [], raw, usage };
   };
 }
 

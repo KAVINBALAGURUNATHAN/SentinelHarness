@@ -56,6 +56,9 @@ function RunHeader({
   busy?: boolean;
 }) {
   const live = !run.endedAt;
+  // Total spend across every attempt — retries are billed too, which is the
+  // whole reason this is worth showing.
+  const tokens = run.attempts.reduce((n, a) => n + (a.metrics.tokens ?? 0), 0);
   const facts: { label: string; value: React.ReactNode }[] = [
     { label: 'Run', value: <span className="mono text-fg">{shortId(run.id)}</span> },
     { label: 'Scenario', value: <span className="mono text-fg">{run.scenario}</span> },
@@ -65,6 +68,14 @@ function RunHeader({
       value: <span className="tnum">{ms(elapsed)}</span>,
     },
     { label: 'Attempts', value: <span className="tnum">{run.attempts.length}</span> },
+    ...(tokens
+      ? [
+          {
+            label: 'Tokens',
+            value: <span className="tnum">{tokens.toLocaleString()}</span>,
+          },
+        ]
+      : []),
     { label: 'Started', value: <span className="tnum">{clockTime(run.startedAt)}</span> },
   ];
 
@@ -749,6 +760,18 @@ function AttemptDetail({ attempt }: { attempt: Attempt }) {
             },
             { label: 'Size', value: `${attempt.metrics.outputBytes} bytes` },
             { label: 'Distinct calls', value: String(attempt.metrics.distinctToolCalls) },
+            ...(attempt.metrics.tokens
+              ? [
+                  {
+                    label: 'Model tokens',
+                    value: (
+                      <span className="tnum">
+                        {attempt.metrics.tokens.toLocaleString()}
+                      </span>
+                    ),
+                  },
+                ]
+              : []),
             ...(attempt.error ? [{ label: 'Error', value: attempt.error }] : []),
           ]}
         />

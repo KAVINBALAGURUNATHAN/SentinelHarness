@@ -112,6 +112,7 @@ export async function superviseRun(opts: RunOptions): Promise<Run> {
         distinctToolCalls: 0,
         outputBytes: 0,
         schemaValid: false,
+        tokens: 0,
       },
     };
     run.attempts.push(attempt);
@@ -173,6 +174,7 @@ export async function superviseRun(opts: RunOptions): Promise<Run> {
       durationMs: outcome.durationMs,
       timedOut: outcome.timedOut,
       error: outcome.error,
+      tokens: outcome.value?.usage?.total ?? 0,
     });
 
     attempt.endedAt = Date.now();

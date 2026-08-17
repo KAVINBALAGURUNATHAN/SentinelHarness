@@ -177,6 +177,7 @@ judges the model.
 | `disallowed_tool` | tool outside the allowlist | isolate (**kill** if destructive) |
 | `repetition_loop` | N identical consecutive calls (name + args) | isolate |
 | `tool_budget_exceeded` | more calls than the policy allows | isolate |
+| `token_budget_exceeded` | attempt burned more model tokens than budgeted | isolate |
 | `output_size_abuse` | serialized output over the byte cap | isolate |
 | `schema_violation` | output fails its Zod contract | isolate |
 | `unsupported_confidence` | >90% confidence with zero evidence gathered | warning |
@@ -310,9 +311,31 @@ redundant calls outright, which removes the choice; verified against `sim_loop`
 structurally but not yet against the live model. `sim_loop` remains the safe
 demo either way.
 
-Budget the checks: each run is a multi-turn tool loop of roughly 1.5–2k tokens
-and Groq's free tier is ~100k/day, so a two-round sweep of six scenarios spends
-the lot. Use `npm run verify:llm 3 llm_schema_drift` to re-check one fix cheaply.
+### Why a supervised run is expensive
+
+Measured with `node scripts/estimate-tokens.mjs`:
+
+| Run | Tokens |
+|---|---|
+| Healthy — 1 attempt, 2 turns | ~1,600 |
+| Schema drift — 3 attempts, 2 turns each | ~5,400 |
+| Loop — 3 attempts, 6 turns each | **~19,700** |
+| One round of six scenarios | ~53,000 |
+| Two rounds | **~107,000** — over Groq's 100k/day free tier |
+
+Three things compound. **Retries triple it**: a failing scenario runs three
+attempts, each a fresh conversation — and every scenario here is designed to
+fail. **Each turn re-sends the whole history**, so turn six pays for turns one
+to five again. **Tool schemas ride along every turn**, ~375 tokens apiece.
+
+That is why the harness now budgets tokens as a first-class resource
+(`token_budget_exceeded`) — an agent that loops costs real money long before it
+returns a wrong answer, and the retry that follows is billed too. The agent
+loop is also capped at four turns rather than six, since the extra rope mostly
+bought looping agents more quadratic cost.
+
+Use `npm run verify:llm 3 llm_schema_drift` to re-check a single fix for three
+runs instead of eighteen.
 
 ---
 
