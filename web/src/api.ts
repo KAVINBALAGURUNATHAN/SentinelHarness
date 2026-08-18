@@ -23,8 +23,13 @@ export const api = {
   runs: () => json<Run[]>('/api/runs'),
   stats: () => json<Stats>('/api/stats'),
   run: (id: string) => json<Run>(`/api/runs/${id}`),
-  audit: (runId?: string) =>
-    json<Intervention[]>(`/api/audit${runId ? `?runId=${runId}` : ''}`),
+  // The console filters client-side, so it needs the whole window it claims to
+  // be searching — loading 200 while the store holds thousands made a filter
+  // that found nothing look like a lossy audit trail.
+  audit: (runId?: string, limit = 2000) =>
+    json<Intervention[]>(
+      runId ? `/api/audit?runId=${runId}` : `/api/audit?limit=${limit}`,
+    ),
   policy: () => json<PolicyView>('/api/policy'),
   patchPolicy: (patch: Partial<PolicyValues>) =>
     json<{ policy: PolicyValues; modified: boolean }>('/api/policy', {

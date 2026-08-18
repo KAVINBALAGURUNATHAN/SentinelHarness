@@ -39,7 +39,7 @@ interface Store {
   saveIntervention(i: Intervention): void;
   listRuns(limit: number): Run[];
   getRun(id: string): Run | undefined;
-  listInterventions(runId?: string): Intervention[];
+  listInterventions(runId?: string, limit?: number): Intervention[];
 }
 
 function createSqliteStore(): Store | undefined {
@@ -146,7 +146,7 @@ function createSqliteStore(): Store | undefined {
         | undefined;
       return row ? (JSON.parse(row.json) as Run) : undefined;
     },
-    listInterventions(runId) {
+    listInterventions(runId, limit = 200) {
       const rows = runId
         ? db
             .prepare(
@@ -154,8 +154,8 @@ function createSqliteStore(): Store | undefined {
             )
             .all(runId)
         : db
-            .prepare(`SELECT * FROM interventions ORDER BY ts DESC LIMIT 200`)
-            .all();
+            .prepare(`SELECT * FROM interventions ORDER BY ts DESC LIMIT ?`)
+            .all(limit);
       return (rows as any[]).map((r) => ({
         id: r.id,
         runId: r.run_id,
@@ -218,11 +218,13 @@ function createJsonlStore(): Store {
     getRun(id) {
       return runs.get(id);
     },
-    listInterventions(runId) {
-      const all = runId
-        ? interventions.filter((i) => i.runId === runId)
-        : interventions;
-      return [...all].sort((a, b) => a.ts - b.ts);
+    listInterventions(runId, limit = 200) {
+      if (runId) {
+        return interventions
+          .filter((i) => i.runId === runId)
+          .sort((a, b) => a.ts - b.ts);
+      }
+      return [...interventions].sort((a, b) => b.ts - a.ts).slice(0, limit);
     },
   };
 }

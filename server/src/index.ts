@@ -95,7 +95,8 @@ app.get('/api/runs/:id', (req, res) => {
 
 app.get('/api/audit', (req, res) => {
   const runId = typeof req.query.runId === 'string' ? req.query.runId : undefined;
-  res.json(auditStore.listInterventions(runId));
+  const limit = Math.min(Number(req.query.limit) || 200, 5000);
+  res.json(auditStore.listInterventions(runId, limit));
 });
 
 /**

@@ -312,7 +312,13 @@ function RecentRuns({
 }
 
 export function RunsPage({ h, onOpenRun }: { h: Harness; onOpenRun: () => void }) {
-  return <RecentRuns h={h} onOpenRun={onOpenRun} title={`All runs · ${h.runs.length}`} />;
+  // `h.runs` is the most recent page. Titling it "All runs" was the plainest
+  // version of the page-counted-as-total bug: it named a window as the whole.
+  const truncated = h.stats.runs > h.runs.length;
+  const title = truncated
+    ? `Runs · ${h.runs.length} most recent of ${h.stats.runs.toLocaleString()}`
+    : `All runs · ${h.runs.length}`;
+  return <RecentRuns h={h} onOpenRun={onOpenRun} title={title} />;
 }
 
 /* ============================================================== scenarios === */
@@ -515,13 +521,22 @@ export function AuditPage({ h }: { h: Harness }) {
 
   const filtered = rows.length !== all.length;
 
+  // `all` is the loaded window, not the store. Saying "200 events" while the
+  // store holds 1,222 reads as a lossy audit trail — especially with a filter
+  // above it implying the whole log is being searched.
+  const recorded = h.stats.interventions;
+  const truncated = recorded > all.length;
+  const title = filtered
+    ? `Audit log · ${rows.length} of ${all.length} loaded${
+        truncated ? ` · ${recorded.toLocaleString()} recorded` : ''
+      }`
+    : truncated
+      ? `Audit log · ${all.length} most recent of ${recorded.toLocaleString()} recorded`
+      : `Audit log · ${all.length} events`;
+
   return (
     <Section
-      title={
-        filtered
-          ? `Audit log · ${rows.length} of ${all.length} events`
-          : `Audit log · ${all.length} events`
-      }
+      title={title}
       flush
       action={
         <div className="flex items-center gap-2">
@@ -567,7 +582,9 @@ export function AuditPage({ h }: { h: Harness }) {
           all.length ? (
             <EmptyState
               title="No events match this filter"
-              hint={`${all.length} events are recorded. Widen the severity or clear the search.`}
+              hint={`Searched the ${all.length} most recent events${
+                truncated ? ` of ${recorded.toLocaleString()} recorded` : ''
+              }. Widen the severity or clear the search.`}
             />
           ) : (
             <EmptyState
