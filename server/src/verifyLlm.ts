@@ -30,7 +30,7 @@ if (!groqEnabled()) {
     '\nGROQ_API_KEY is not set.\n' +
       'Create server/.env with:\n' +
       '  GROQ_API_KEY=gsk_...\n' +
-      '  GROQ_MODEL=llama-3.3-70b-versatile\n' +
+      '  GROQ_MODEL=openai/gpt-oss-120b\n' +
       'then re-run: npm run verify:llm\n',
   );
   process.exit(1);

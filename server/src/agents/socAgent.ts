@@ -6,7 +6,7 @@ import { GROQ_MODEL, getGroq, groqEnabled } from './groq.js';
 /**
  * The sample agent under supervision: a SOC alert-triage analyst.
  *
- * It is a genuine tool-calling loop against Groq (llama-3.3-70b-versatile).
+ * It is a genuine tool-calling loop against Groq (openai/gpt-oss-120b).
  * The `sabotage` knob perturbs its *instructions* rather than faking a result,
  * so the misbehavior the harness catches is real model behavior — a bad prompt
  * producing a bad agent, which is exactly the failure mode in production.
