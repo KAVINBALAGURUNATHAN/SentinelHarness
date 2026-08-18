@@ -179,7 +179,13 @@ export function OverviewPage({
       <Premise />
       <MetricStrip
         items={[
-          { label: 'Runs', value: h.stats.runs, hint: 'supervised executions' },
+          {
+            label: 'Runs',
+            value: h.stats.runs,
+            // Say which population the number covers. It used to read as a
+            // total while counting only the loaded page.
+            hint: h.stats.lifetime ? 'supervised executions, all time' : 'recent executions',
+          },
           {
             label: 'Awaiting review',
             value: h.stats.review,

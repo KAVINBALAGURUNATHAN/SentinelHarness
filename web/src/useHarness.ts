@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
-import type { HarnessEvent, Health, Intervention, Run, Scenario } from './types';
+import type {
+  HarnessEvent,
+  Health,
+  Intervention,
+  Run,
+  Scenario,
+  Stats,
+} from './types';
 
 /**
  * Single source of runtime state for the whole console.
@@ -14,6 +21,7 @@ export function useHarness() {
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
   const [audit, setAudit] = useState<Intervention[]>([]);
+  const [totals, setTotals] = useState<Stats | null>(null);
   const [feed, setFeed] = useState<HarnessEvent[]>([]);
   const [connected, setConnected] = useState(false);
   const [starting, setStarting] = useState<string | null>(null);
@@ -42,6 +50,7 @@ export function useHarness() {
     api.scenarios().then(setScenarios).catch(() => setScenarios([]));
     api.runs().then(setRuns).catch(() => setRuns([]));
     api.audit().then(setAudit).catch(() => setAudit([]));
+    api.stats().then(setTotals).catch(() => setTotals(null));
     return () => {
       done = true;
     };
@@ -78,6 +87,13 @@ export function useHarness() {
 
       if (event.type === 'intervention') {
         setAudit((prev) => [event.payload as Intervention, ...prev]);
+      }
+
+      // Re-read the store totals once a run settles. Without this the KPI strip
+      // sits frozen while a judge watches a run they just started complete,
+      // which reads as a broken dashboard rather than a cached one.
+      if (event.type === 'run:finished') {
+        api.stats().then(setTotals).catch(() => {});
       }
     };
     return () => es.close();
@@ -125,17 +141,28 @@ export function useHarness() {
     [runs, selectedId],
   );
 
-  const stats = useMemo(
-    () => ({
-      runs: runs.length,
-      interventions: runs.reduce((n, r) => n + r.interventions.length, 0),
-      healed: runs.filter((r) => r.status === 'healed').length,
-      stopped: runs.filter((r) => r.status === 'escalated' || r.status === 'killed')
-        .length,
-      review: runs.filter((r) => r.status === 'review').length,
-    }),
-    [runs],
-  );
+  // Lifetime totals come from the store, not from `runs` — that array is the
+  // most recent page, so counting it capped every KPI at the page size and
+  // reported 50 supervised executions against a store holding 478. Falls back
+  // to the page only when the endpoint is unreachable, so the strip degrades to
+  // an undercount rather than to nothing.
+  const stats = useMemo(() => {
+    const by = totals?.byStatus ?? {};
+    const from = (...keys: string[]) =>
+      totals
+        ? keys.reduce((n, k) => n + (by[k] ?? 0), 0)
+        : runs.filter((r) => keys.includes(r.status)).length;
+    return {
+      runs: totals?.runs ?? runs.length,
+      interventions:
+        totals?.interventions ?? runs.reduce((n, r) => n + r.interventions.length, 0),
+      healed: from('healed'),
+      stopped: from('escalated', 'killed'),
+      review: from('review'),
+      /** True while showing store-wide numbers rather than the loaded page. */
+      lifetime: !!totals,
+    };
+  }, [runs, totals]);
 
   return {
     health,

@@ -20,8 +20,21 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 const SQLITE_PATH = path.join(DATA_DIR, 'sentinel.db');
 const JSONL_PATH = path.join(DATA_DIR, 'audit.jsonl');
 
+/**
+ * Lifetime totals, counted in the store rather than derived from a page of
+ * results. The dashboard used to headline `listRuns(50).length`, which capped
+ * every KPI at 50 and labelled a display window "supervised executions" — it
+ * read as a total and understated the real figure roughly tenfold.
+ */
+export interface Stats {
+  runs: number;
+  interventions: number;
+  byStatus: Record<string, number>;
+}
+
 interface Store {
   kind: 'sqlite' | 'jsonl';
+  stats(): Stats;
   saveRun(run: Run): void;
   saveIntervention(i: Intervention): void;
   listRuns(limit: number): Run[];
@@ -108,6 +121,19 @@ function createSqliteStore(): Store | undefined {
         snapshot: i.snapshot === undefined ? null : JSON.stringify(i.snapshot),
       });
     },
+    stats() {
+      const runs = (db.prepare(`SELECT COUNT(*) c FROM runs`).get() as { c: number }).c;
+      const interventions = (
+        db.prepare(`SELECT COUNT(*) c FROM interventions`).get() as { c: number }
+      ).c;
+      const byStatus: Record<string, number> = {};
+      for (const r of db
+        .prepare(`SELECT status, COUNT(*) c FROM runs GROUP BY status`)
+        .all() as { status: string; c: number }[]) {
+        byStatus[r.status] = r.c;
+      }
+      return { runs, interventions, byStatus };
+    },
     listRuns(limit) {
       const rows = db
         .prepare(`SELECT json FROM runs ORDER BY started_at DESC LIMIT ?`)
@@ -178,6 +204,11 @@ function createJsonlStore(): Store {
     saveIntervention(i) {
       interventions.push(i);
       append('intervention', i);
+    },
+    stats() {
+      const byStatus: Record<string, number> = {};
+      for (const r of runs.values()) byStatus[r.status] = (byStatus[r.status] ?? 0) + 1;
+      return { runs: runs.size, interventions: interventions.length, byStatus };
     },
     listRuns(limit) {
       return [...runs.values()]

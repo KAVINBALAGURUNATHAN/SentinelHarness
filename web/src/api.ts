@@ -5,6 +5,7 @@ import type {
   PolicyView,
   Run,
   Scenario,
+  Stats,
 } from './types';
 
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
@@ -20,6 +21,7 @@ export const api = {
   health: () => json<Health>('/api/health'),
   scenarios: () => json<Scenario[]>('/api/scenarios'),
   runs: () => json<Run[]>('/api/runs'),
+  stats: () => json<Stats>('/api/stats'),
   run: (id: string) => json<Run>(`/api/runs/${id}`),
   audit: (runId?: string) =>
     json<Intervention[]>(`/api/audit${runId ? `?runId=${runId}` : ''}`),

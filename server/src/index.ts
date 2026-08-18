@@ -79,6 +79,14 @@ app.get('/api/runs', (req, res) => {
   res.json(listRuns(limit));
 });
 
+/**
+ * Lifetime totals. Separate from /api/runs because that endpoint is a page and
+ * counting a page is how the KPIs came to report 50 when the store held 478.
+ */
+app.get('/api/stats', (_req, res) => {
+  res.json(auditStore.stats());
+});
+
 app.get('/api/runs/:id', (req, res) => {
   const run = getRun(req.params.id);
   if (!run) return res.status(404).json({ error: 'run not found' });

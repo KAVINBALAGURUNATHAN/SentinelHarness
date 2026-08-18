@@ -133,6 +133,17 @@ export interface HarnessEvent {
   payload: unknown;
 }
 
+/**
+ * Lifetime totals from the store. Counted server-side by SQL, because
+ * `/api/runs` returns a page and counting a page reported 50 for a store
+ * holding 478.
+ */
+export interface Stats {
+  runs: number;
+  interventions: number;
+  byStatus: Record<string, number>;
+}
+
 export interface PolicyValues {
   timeoutMs: number;
   maxRetries: number;

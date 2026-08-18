@@ -36,7 +36,7 @@ Every decision is written to an audit trail.
 | Judge question | Answer |
 |---|---|
 | Is the value clear? | One sentence: the thing that runs when your agent is wrong. |
-| Is it real or a mockup? | 50+ supervised runs in SQLite, queryable live via `npm run audit`. |
+| Is it real or a mockup? | 478 supervised runs and 1,178 interventions in SQLite, queryable live via `npm run audit` or filterable in the console. |
 | Is it a demo or a product? | Domain-agnostic runtime. Same harness supervises a SOC agent, a support agent, and a live MCP server — proven, not claimed. |
 | Does it fit the platform story? | Supervises **real MCP tool calls**. Drops in front of any Agent Studio–style agent as a guardrail layer. |
 | Is it honest? | The SOC/support tools are stubs and the UI says so. The MCP tools are real. The supervision is real in every case. |
