@@ -67,7 +67,7 @@ flowchart TB
     subgraph runtime["SentinelHarness runtime (Node · Express · TypeScript)"]
         SUP["Supervisor<br/>superviseRun()"]
         SBX["Sandbox<br/>timeout · abort · allowlist<br/>call budget · per-call ceiling"]
-        DET["Detector<br/>10 explainable rules<br/>ok / warning / isolate / kill"]
+        DET["Detector<br/>11 explainable rules<br/>ok / warning / isolate / kill"]
         CTL["Controller<br/>snapshot · correct · retry<br/>kill · escalate"]
         AUD[("Audit log<br/>SQLite · JSONL fallback")]
     end
