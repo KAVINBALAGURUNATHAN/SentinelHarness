@@ -80,6 +80,7 @@ const report: {
 }[] = [];
 
 let quotaExhausted = false;
+let upstreamReason = '';
 
 for (const scenario of llmScenarios) {
   const statuses: string[] = [];
@@ -100,6 +101,12 @@ for (const scenario of llmScenarios) {
       if (verdict === 'upstream') {
         upstream++;
         statuses.push('upstream-error');
+        // Keep the provider's own words. "Wait for the quota to reset" is
+        // actively misleading advice when the real fault is a retired model —
+        // the quota never was the problem, so waiting never fixes it.
+        upstreamReason =
+          run.interventions.find((i) => /provider unavailable/i.test(i.reason))?.reason ??
+          upstreamReason;
         // No point hammering an exhausted quota with dozens more runs.
         quotaExhausted = true;
       } else {
@@ -133,10 +140,21 @@ for (const r of report) {
 console.log('--------------------------------');
 
 if (quotaExhausted) {
+  // A retired model and an exhausted quota both stop the sweep, but they need
+  // opposite responses: one is fixed by editing GROQ_MODEL, the other only by
+  // waiting. Telling an operator to wait out a 404 costs them the afternoon.
+  const config = /does not exist|do not have access|model_not_found|decommissioned|401|403|invalid.?api.?key/i.test(
+    upstreamReason,
+  );
   console.log(
-    '\nStopped early: the model provider returned a rate-limit/quota error.\n' +
+    `\nStopped early: ${upstreamReason || 'the model provider was unavailable.'}\n` +
       'Those runs are NOT scored — they say nothing about scenario reliability.\n' +
-      'Wait for the quota to reset, then re-run with fewer rounds (e.g. `npm run verify:llm 2`).\n',
+      (config
+        ? 'This is a configuration fault, not a quota one — waiting will not fix it.\n' +
+          'Check GROQ_MODEL and GROQ_API_KEY in server/.env. To see which models your\n' +
+          'key can actually reach: curl -s https://api.groq.com/openai/v1/models \\\n' +
+          '  -H "Authorization: Bearer $GROQ_API_KEY"\n'
+        : 'Wait for the quota to reset, then re-run with fewer rounds (e.g. `npm run verify:llm 2`).\n'),
   );
 } else {
   console.log(

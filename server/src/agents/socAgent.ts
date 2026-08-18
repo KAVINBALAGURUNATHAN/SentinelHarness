@@ -1,7 +1,7 @@
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { TOOLS } from '../harness/tools.js';
 import type { AgentContext, AgentResult } from '../types.js';
-import { GROQ_MODEL, getGroq, groqEnabled } from './groq.js';
+import { GROQ_MODEL, modelTuning, getGroq, groqEnabled } from './groq.js';
 
 /**
  * The sample agent under supervision: a SOC alert-triage analyst.
@@ -161,6 +161,7 @@ export function createSocAgent(sabotage: Sabotage = 'none') {
       const completion = await groq.chat.completions.create(
         {
           model: GROQ_MODEL,
+          ...modelTuning(),
           messages,
           tools: toolSchemas(ctx.allowedTools),
           temperature: sabotage === 'none' ? 0.2 : 0.6,

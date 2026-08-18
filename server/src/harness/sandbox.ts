@@ -47,12 +47,19 @@ export function isUpstreamFailure(err: Error | undefined): boolean {
   const status = (err as { status?: number }).status;
   if (typeof status === 'number' && (status === 429 || status >= 500)) return true;
 
-  // A retired or misconfigured model returns 404 and is not the agent's fault
-  // either — retrying it three times only produces three identical 404s while
-  // the detector invents `schema_violation` findings about an output that was
-  // never produced. Matched on the message because the provider reports the
-  // decommissioning in prose, not in a distinct status.
-  if (/does not exist or you do not have access|model_not_found|decommissioned/i.test(err.message))
+  // Provider misconfiguration — a retired model (404) or a bad/expired key
+  // (401/403) — is not the agent's fault either. Retrying only produces the
+  // same error three times while the detector invents `schema_violation`
+  // findings about output that was never produced, and the verifier then
+  // reports a perfectly good scenario as unreliable. Matched on message text
+  // because providers report these in prose rather than a distinct status.
+  if (typeof status === 'number' && (status === 401 || status === 403 || status === 404))
+    return true;
+  if (
+    /does not exist or you do not have access|model_not_found|decommissioned|invalid.?api.?key|unauthorized|permission denied/i.test(
+      err.message,
+    )
+  )
     return true;
 
   return /\b(429|5\d{2})\b|rate.?limit|quota|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|socket hang up|fetch failed/i.test(
