@@ -14,7 +14,12 @@ import type { Intervention, Run } from './types.js';
  */
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.resolve(__dirname, '..', 'data');
+// SENTINEL_DATA_DIR lets the store contract test run against a scratch
+// directory. Without it the test wrote its fixtures into the real store, and
+// those fake runs then showed up in the console's headline counts.
+const DATA_DIR = process.env.SENTINEL_DATA_DIR
+  ? path.resolve(process.env.SENTINEL_DATA_DIR)
+  : path.resolve(__dirname, '..', 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const SQLITE_PATH = path.join(DATA_DIR, 'sentinel.db');
@@ -231,7 +236,16 @@ function createJsonlStore(): Store {
 
 let store: Store;
 try {
-  store = createSqliteStore() ?? createJsonlStore();
+  // The JSONL path exists to save the demo when better-sqlite3 has no prebuilt
+  // binary on the judging laptop. Until now it could only be reached by that
+  // failure actually happening, so it was never exercised — which is how it
+  // came to return every intervention oldest-first with no limit while SQLite
+  // returned the newest 200. SENTINEL_STORE=jsonl makes the contingency
+  // testable before it is needed.
+  store =
+    process.env.SENTINEL_STORE === 'jsonl'
+      ? createJsonlStore()
+      : (createSqliteStore() ?? createJsonlStore());
 } catch (err) {
   console.warn(
     '[sentinel] SQLite unavailable, falling back to JSONL audit log:',

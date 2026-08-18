@@ -9,6 +9,7 @@
     "start": "node dist/index.js",
     "smoke": "tsx src/smoke.ts",
     "verify:llm": "tsx src/verifyLlm.ts",
+    "verify:store": "node scripts/verify-store-jsonl.mjs",
     "mcp:demo": "node mcp-demo-server.mjs",
     "audit": "node scripts/inspect-db.cjs"
   },

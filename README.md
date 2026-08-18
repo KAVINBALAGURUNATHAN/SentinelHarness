@@ -504,6 +504,7 @@ Run the scenario suite headlessly:
 ```bash
 cd server && npm run smoke            # every scenario, prints the intervention path
 cd server && npm run smoke sim_loop   # one scenario
+cd server && npm run verify:store     # store contract: SQLite + the JSONL fallback
 cd server && npm run verify:llm       # how reliably the LLM scenarios misbehave
 cd server && npm run verify:llm 3 llm_schema_drift   # re-check one, cheaply
 cd server && npm run audit            # audit DB schema + aggregates
