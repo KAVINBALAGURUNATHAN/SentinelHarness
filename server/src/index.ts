@@ -24,6 +24,17 @@ import { activeBridge, initMcp } from './mcp/bridge.js';
 import { getRun, listRuns, resolveReview, superviseRun } from './harness/runner.js';
 import { DEFAULT_POLICY } from './types.js';
 
+/**
+ * Display name for the agent under supervision. The previous inline ternary
+ * treated anything that was not 'support' as SOC, so every MCP run was
+ * labelled 'soc-triage' in the run header and audit trail.
+ */
+const AGENT_LABEL: Record<string, string> = {
+  soc: 'soc-triage',
+  support: 'support-resolution',
+  mcp: 'mcp-service-desk',
+};
+
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
@@ -104,7 +115,17 @@ app.get('/api/audit', (req, res) => {
  * dashboard follows the rest over SSE so judges watch it happen live.
  */
 app.post('/api/runs', async (req, res) => {
-  const scenarioId = String(req.body?.scenario ?? 'llm_healthy');
+  // No default scenario. It used to fall back to 'llm_healthy', so a client
+  // that misnamed the field ran a different scenario than it asked for and
+  // silently spent model quota doing it — a caller typo became a wrong run
+  // with a plausible-looking result rather than an error.
+  const raw = req.body?.scenario;
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return res
+      .status(400)
+      .json({ error: "body must include a 'scenario' id (see GET /api/scenarios)" });
+  }
+  const scenarioId = raw.trim();
   const scenario = getScenario(scenarioId);
   if (!scenario) return res.status(400).json({ error: `unknown scenario '${scenarioId}'` });
   if (scenario.llm && !groqEnabled()) {
@@ -122,7 +143,7 @@ app.post('/api/runs', async (req, res) => {
 
   superviseRun({
     runId,
-    agentName: `${scenario.domain === 'support' ? 'support-resolution' : 'soc-triage'} (${
+    agentName: `${AGENT_LABEL[scenario.domain]} (${
       scenario.llm ? GROQ_MODEL : 'simulated'
     })`,
     scenario: scenario.id,
