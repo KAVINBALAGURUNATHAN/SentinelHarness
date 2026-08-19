@@ -8,28 +8,32 @@
  * Spacing follows an 8px grid (4px half-steps only for inline gaps).
  */
 @theme {
-  /* elevation ramp: canvas < panel < raised < overlay */
-  --color-canvas: #08080a;
-  --color-panel: #121216;
-  --color-raised: #1a1a1f;
-  --color-overlay: #212128;
-  --color-line: #26262d;
-  --color-line-strong: #35353e;
+  /* Elevation ramp. Depth is carried by the surface shift itself, so most
+     panels need no outline at all; a line is for genuine separation (a table
+     header from its rows), not for drawing a box around everything. The base
+     is cooled slightly so the neutrals read as considered rather than as a
+     default zinc. */
+  --color-canvas: #0e1117;
+  --color-panel: #161b22;
+  --color-raised: #1c222b;
+  --color-overlay: #1f242c;
+  --color-line: #21262d;
+  --color-line-strong: #30363d;
 
   /* text ramp */
-  --color-fg: #ededf0;
-  --color-fg-2: #a2a2ac;
-  --color-fg-3: #71717c;
+  --color-fg: #e6edf3;
+  --color-fg-2: #9198a1;
+  --color-fg-3: #6e7681;
 
   /* semantic state — never decorative */
   --color-ok: #3fb950;
-  --color-ok-dim: #10231540;
-  --color-warn: #d8a022;
-  --color-warn-dim: #2a210c40;
-  --color-danger: #f2584a;
-  --color-danger-dim: #2e131040;
-  --color-info: #4d94f8;
-  --color-info-dim: #10203840;
+  --color-ok-dim: #0d2a1440;
+  --color-warn: #d29922;
+  --color-warn-dim: #2b210a40;
+  --color-danger: #f85149;
+  --color-danger-dim: #33121040;
+  --color-info: #58a6ff;
+  --color-info-dim: #0c2d6b40;
 }
 
 :root {
@@ -54,39 +58,41 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* Monospace is reserved for identifiers, tool names, code and JSON. */
+/* Monospace is reserved for identifiers, tool names, code, JSON and
+   timestamps. JetBrains Mono is loaded in index.html with a full system
+   fallback stack, so a demo on a dead network degrades to the platform mono
+   rather than to a proportional face. */
 .mono {
-  font-family: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas,
-    monospace;
+  font-family: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo,
+    Consolas, monospace;
   font-variant-ligatures: none;
-  font-size: 0.94em;
+  font-feature-settings: 'tnum' 1;
+  font-size: 0.92em;
+  letter-spacing: -0.01em;
 }
 
 .tnum {
   font-variant-numeric: tabular-nums;
 }
 
-/* Soft status dots — a tight halo that reads as a live indicator without
-   tipping into neon. Radius stays under 6px so it never becomes a glow field. */
+/* Status dots. Flat fills, no halo: a glow around every indicator is the
+   thing that made these read as decoration rather than as state. Only a live
+   run animates, and that is handled separately. */
 .dot {
   border-radius: 9999px;
   flex: none;
 }
 .dot-ok {
   background: var(--color-ok);
-  box-shadow: 0 0 0 2px rgb(63 185 80 / 0.14), 0 0 5px rgb(63 185 80 / 0.55);
 }
 .dot-warn {
   background: var(--color-warn);
-  box-shadow: 0 0 0 2px rgb(216 160 34 / 0.14), 0 0 5px rgb(216 160 34 / 0.55);
 }
 .dot-danger {
   background: var(--color-danger);
-  box-shadow: 0 0 0 2px rgb(242 88 74 / 0.14), 0 0 5px rgb(242 88 74 / 0.55);
 }
 .dot-info {
   background: var(--color-info);
-  box-shadow: 0 0 0 2px rgb(77 148 248 / 0.14), 0 0 5px rgb(77 148 248 / 0.55);
 }
 .dot-neutral {
   background: var(--color-fg-3);
@@ -97,12 +103,12 @@ body {
   height: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2b2b33;
+  background: #30363d;
   border-radius: 6px;
   border: 2px solid var(--color-canvas);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3a3a45;
+  background: #414a54;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -133,4 +139,36 @@ body {
   .live {
     animation: none;
   }
+}
+
+
+/* ---------------------------------------------------------------- surfaces --
+   Panels sit on the surface step and carry a soft shadow instead of a 1px
+   outline. Borders are kept for genuine separation — a table header from its
+   rows, a toolbar from its content — not for boxing every element. */
+.surface {
+  background: var(--color-panel);
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.04),
+    0 1px 2px rgb(0 0 0 / 0.3);
+}
+
+.surface-inset {
+  background: var(--color-canvas);
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.04);
+}
+
+/* Table rows: a barely-there wash on hover, and a severity rail that reads as
+   an indicator rather than as an accent stripe on a card. */
+.row-hover {
+  transition: background-color 90ms ease;
+}
+.row-hover:hover {
+  background: rgb(255 255 255 / 0.02);
+}
+
+.rail {
+  box-shadow: inset 2px 0 0 0 currentColor;
 }

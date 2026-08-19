@@ -64,6 +64,95 @@ export const ROUTES = NAV.flatMap((g) =>
   g.items.map((i) => ({ id: i.id as RouteId, label: i.label })),
 );
 
+
+/**
+ * Navigation glyphs. One system: 16px box, 1.5 stroke, no fills, no colour of
+ * their own — they inherit the label's colour so the active state is carried
+ * once rather than twice. Each is a literal picture of the noun, which is why
+ * there is no icon for an abstract group heading.
+ */
+const ICON: Record<string, JSX.Element> = {
+  overview: (
+    <>
+      <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
+      <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
+      <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
+      <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
+    </>
+  ),
+  runs: (
+    <>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 5v3l2 1.5" strokeLinecap="round" />
+    </>
+  ),
+  calls: (
+    <>
+      <path d="M6 4 2.5 8 6 12" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M10 4l3.5 4-3.5 4" strokeLinecap="round" strokeLinejoin="round" />
+    </>
+  ),
+  incidents: (
+    <>
+      <path d="M8 2.8 14 13H2z" strokeLinejoin="round" />
+      <path d="M8 6.6v2.8" strokeLinecap="round" />
+      <path d="M8 11.2h.01" strokeLinecap="round" />
+    </>
+  ),
+  policy: (
+    <>
+      <path d="M8 2.5 13 4.6v4c0 2.8-2 4.6-5 5.4-3-.8-5-2.6-5-5.4v-4z" strokeLinejoin="round" />
+      <path d="M5.9 8.2 7.4 9.7l3-3.2" strokeLinecap="round" strokeLinejoin="round" />
+    </>
+  ),
+  agents: (
+    <>
+      <circle cx="8" cy="5.4" r="2.4" />
+      <path d="M3 13.2c0-2.4 2.2-3.8 5-3.8s5 1.4 5 3.8" strokeLinecap="round" />
+    </>
+  ),
+  servers: (
+    <>
+      <rect x="2.5" y="3" width="11" height="4" rx="1" />
+      <rect x="2.5" y="9" width="11" height="4" rx="1" />
+      <path d="M5 5h.01M5 11h.01" strokeLinecap="round" />
+    </>
+  ),
+  tests: (
+    <>
+      <path d="M6.4 2.5v4L3 12.2A1 1 0 0 0 3.9 13.7h8.2A1 1 0 0 0 13 12.2L9.6 6.5v-4" strokeLinejoin="round" />
+      <path d="M5.6 2.5h4.8" strokeLinecap="round" />
+    </>
+  ),
+  observability: (
+    <>
+      <path d="M2.5 11.5 6 7.4l2.6 2.4 4.9-5.6" strokeLinecap="round" strokeLinejoin="round" />
+    </>
+  ),
+  audit: (
+    <>
+      <path d="M4 2.5h5.6L13 5.9v7.6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z" strokeLinejoin="round" />
+      <path d="M9.4 2.6v3.3H12.8" strokeLinejoin="round" />
+      <path d="M5.6 9.4h4.8M5.6 11.6h3" strokeLinecap="round" />
+    </>
+  ),
+};
+
+function NavIcon({ id }: { id: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className="h-3.5 w-3.5 shrink-0"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      aria-hidden
+    >
+      {ICON[id]}
+    </svg>
+  );
+}
+
 /**
  * Shape-matched skeleton for the first paint: metric strip, then the primary
  * panel. Matches the real layout so nothing jumps when data lands.
@@ -214,15 +303,18 @@ export default function App() {
                         <button
                           onClick={() => navigate(item.id as RouteId)}
                           aria-current={active ? 'page' : undefined}
-                          className={`relative w-full rounded px-2.5 py-[5px] text-left text-[12.5px] transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-info ${
+                          className={`relative flex w-full items-center gap-2 rounded-[5px] px-2 py-[5px] text-left text-[12.5px] leading-[1.35] transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-info ${
                             active
-                              ? 'bg-raised font-medium text-fg'
-                              : 'text-fg-2 hover:bg-raised/60 hover:text-fg'
+                              ? 'bg-white/[0.06] font-medium text-fg'
+                              : 'text-fg-2 hover:bg-white/[0.03] hover:text-fg'
                           }`}
                         >
+                          <span className={active ? 'text-fg' : 'text-fg-3'}>
+                            <NavIcon id={item.id} />
+                          </span>
                           {item.label}
                           {item.id === 'incidents' && openIncidents > 0 && (
-                            <span className="tnum absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-warn-dim px-1.5 text-[10.5px] text-warn">
+                            <span className="tnum ml-auto text-[11px] text-warn">
                               {openIncidents}
                             </span>
                           )}

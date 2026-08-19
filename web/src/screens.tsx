@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
   Badge,
-  CompactMetrics,
   DataTable,
   DetailPanel,
   Dot,
@@ -10,10 +9,17 @@ import {
   SEVERITY_TONE,
   STATUS_LABEL,
   STATUS_TONE,
+  HeaderStats,
+  SearchInput,
   Section,
+  Segmented,
+  Select,
   StatusIndicator,
+  Toolbar,
+  ToolbarSpacer,
   clockTime,
   ms,
+  relTime,
   shortId,
 } from './components/ui';
 import { RULE_PLAIN, narrateRun } from './explain';
@@ -75,59 +81,49 @@ export function ToolCallsPage({ h }: { h: Harness }) {
 
   return (
     <div className="space-y-3">
-      <CompactMetrics
-        items={[
-          { label: 'Tool calls', value: calls.length, hint: 'across loaded runs' },
-          {
-            label: 'Refused',
-            value: blocked,
-            tone: blocked ? 'danger' : 'neutral',
-            hint: 'blocked before dispatch',
-          },
-          {
-            label: 'Allowed',
-            value: calls.length - blocked,
-            tone: 'ok',
-            hint: 'reached the integration',
-          },
-          {
-            label: 'Distinct tools',
-            value: new Set(calls.map((c) => c.call.name)).size,
-            hint: 'seen in this window',
-          },
-        ]}
-      />
-
       <div className="grid gap-3 xl:grid-cols-[minmax(0,470px)_minmax(0,1fr)] xl:items-start">
         <Section
-          title={`Calls · ${rows.length}`}
+          title="Tool calls"
           flush
           action={
-            <div className="flex items-center gap-1.5">
-              <div className="flex rounded border border-line p-0.5">
-                {(['all', 'allow', 'block'] as const).map((k) => (
-                  <button
-                    key={k}
-                    onClick={() => setOnly(k)}
-                    className={`rounded px-1.5 py-0.5 text-[11px] transition-colors ${
-                      only === k ? 'bg-overlay text-fg' : 'text-fg-3 hover:text-fg-2'
-                    }`}
-                  >
-                    {k}
-                  </button>
-                ))}
-              </div>
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter"
-                aria-label="Filter tool calls"
-                className="h-6 w-28 rounded border border-line bg-raised px-2 text-[12px] text-fg placeholder:text-fg-3 focus:border-line-strong focus:outline-none"
-              />
-            </div>
+            <HeaderStats
+              items={[
+                { label: 'total', value: calls.length },
+                {
+                  label: 'refused',
+                  value: blocked,
+                  tone: blocked ? 'danger' : undefined,
+                },
+                { label: 'allowed', value: calls.length - blocked, tone: 'ok' },
+                {
+                  label: 'tools',
+                  value: new Set(calls.map((c) => c.call.name)).size,
+                },
+              ]}
+            />
           }
         >
-          <div className="max-h-[62vh] overflow-y-auto">
+          <Toolbar>
+            <Segmented
+              label="Decision"
+              value={only}
+              onChange={setOnly}
+              options={[
+                { value: 'all', label: 'All' },
+                { value: 'allow', label: 'Allowed' },
+                { value: 'block', label: 'Refused' },
+              ]}
+            />
+            <ToolbarSpacer />
+            <SearchInput
+              label="Filter tool calls"
+              value={query}
+              onChange={setQuery}
+              placeholder="tool, scenario, run"
+              className="w-44"
+            />
+          </Toolbar>
+          <div className="max-h-[58vh] overflow-y-auto">
             <DataTable<FlatToolCall>
               rows={rows}
               rowKey={(c) => c.key}
@@ -140,16 +136,8 @@ export function ToolCallsPage({ h }: { h: Harness }) {
                   hint="Every call an agent attempts is recorded here, allowed or refused."
                 />
               }
+              rowTone={(c) => (c.decision === 'block' ? 'danger' : undefined)}
               columns={[
-                {
-                  // A leading dot rather than a trailing badge: the decision is
-                  // the first thing to scan for, and a 4th column of chrome
-                  // overflowed the pane rather than fitting in it.
-                  key: 'decision',
-                  header: '',
-                  width: 'w-6',
-                  cell: (c) => <Dot tone={DECISION_TONE[c.decision]} />,
-                },
                 {
                   key: 'time',
                   header: 'Time',
@@ -302,6 +290,9 @@ export function IncidentsPage({
 }) {
   const incidents = useMemo(() => deriveIncidents(h.runs), [h.runs]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [severity, setSeverity] = useState<'all' | 'critical' | 'warning'>('all');
+  const [state, setState] = useState<'all' | 'open'>('all');
+  const [query, setQuery] = useState('');
   const toggle = (k: string) =>
     setExpanded((p) => {
       const n = new Set(p);
@@ -310,30 +301,68 @@ export function IncidentsPage({
     });
 
   const open = incidents.filter((i) => i.status === 'open').length;
+  const critical = incidents.filter((i) => i.severity === 'critical').length;
+
+  const rows = incidents.filter((i) => {
+    if (severity !== 'all' && i.severity !== severity) return false;
+    if (state === 'open' && i.status !== 'open') return false;
+    if (!query.trim()) return true;
+    const q = query.trim().toLowerCase();
+    return `${i.id} ${i.title} ${i.tool ?? ''} ${i.scenario} ${i.agentName}`
+      .toLowerCase()
+      .includes(q);
+  });
 
   return (
     <div className="space-y-3">
-      <CompactMetrics
-        items={[
-          {
-            label: 'Open',
-            value: open,
-            tone: open ? 'warn' : 'ok',
-            hint: 'awaiting a human decision',
-          },
-          {
-            label: 'Critical',
-            value: incidents.filter((i) => i.severity === 'critical').length,
-            tone: 'danger',
-            hint: 'terminated or escalated',
-          },
-          { label: 'Total', value: incidents.length, hint: 'in loaded runs' },
-        ]}
-      />
-
-      <Section title={`Incidents · ${incidents.length}`} flush>
+      <Section
+        title="Incidents"
+        flush
+        action={
+          <HeaderStats
+            items={[
+              { label: 'open', value: open, tone: open ? 'warn' : undefined },
+              { label: 'critical', value: critical, tone: 'danger' },
+              { label: 'total', value: incidents.length },
+            ]}
+          />
+        }
+      >
+        <Toolbar>
+          <Segmented
+            label="State"
+            value={state}
+            onChange={setState}
+            options={[
+              { value: 'all', label: 'All' },
+              { value: 'open', label: 'Open' },
+            ]}
+          />
+          <Select
+            label="Severity"
+            value={severity}
+            onChange={setSeverity}
+            options={[
+              { value: 'all', label: 'Any' },
+              { value: 'critical', label: 'Critical' },
+              { value: 'warning', label: 'Warning' },
+            ]}
+          />
+          <ToolbarSpacer />
+          <span className="tnum text-[11px] text-fg-3">
+            {rows.length} of {incidents.length}
+          </span>
+          <SearchInput
+            label="Filter incidents"
+            value={query}
+            onChange={setQuery}
+            placeholder="id, tool, agent"
+            className="w-48"
+          />
+        </Toolbar>
         <DataTable<Incident>
-          rows={incidents}
+          rows={rows}
+          rowTone={(i) => (i.status === 'open' ? 'warn' : undefined)}
           rowKey={(i) => i.id}
           expanded={expanded}
           onToggle={toggle}
@@ -350,9 +379,13 @@ export function IncidentsPage({
               header: 'Severity',
               width: 'w-24',
               cell: (i) => (
-                <Badge tone={i.severity === 'critical' ? 'danger' : 'warn'}>
+                <span
+                  className={`text-[12px] ${
+                    i.severity === 'critical' ? 'text-danger' : 'text-warn'
+                  }`}
+                >
                   {i.severity}
-                </Badge>
+                </span>
               ),
             },
             {
@@ -384,8 +417,15 @@ export function IncidentsPage({
             {
               key: 'when',
               header: 'Detected',
-              width: 'w-20',
-              cell: (i) => <span className="tnum text-fg-3">{clockTime(i.detectedAt)}</span>,
+              width: 'w-24',
+              cell: (i) => (
+                <span
+                  className="whitespace-nowrap text-fg-3"
+                  title={new Date(i.detectedAt).toLocaleString()}
+                >
+                  {relTime(i.detectedAt)}
+                </span>
+              ),
             },
             {
               key: 'status',
@@ -676,31 +716,29 @@ export function TestsPage({ h, onOpenRun }: { h: Harness; onOpenRun: () => void 
 
   return (
     <div className="space-y-3">
-      <CompactMetrics
-        items={[
-          { label: 'Scenarios', value: h.scenarios.length, hint: 'declared expectations' },
-          {
-            label: 'Runnable now',
-            value: h.scenarios.filter((s) => s.available).length,
-            tone: 'ok',
-            hint: 'dependencies satisfied',
-          },
-          {
-            label: 'Deterministic',
-            value: h.scenarios.filter((s) => !s.llm).length,
-            hint: 'no network required',
-          },
-          {
-            label: 'Model-backed',
-            value: h.scenarios.filter((s) => s.llm).length,
-            tone: 'info',
-            hint: 'real provider calls',
-          },
-        ]}
-      />
-
       {suites.map(([label, items]) => (
-        <Section key={label} title={label} flush>
+        <Section
+          key={label}
+          title={label}
+          flush
+          action={
+            <HeaderStats
+              items={[
+                { label: 'scenarios', value: items.length },
+                {
+                  label: 'runnable',
+                  value: items.filter((s) => s.available).length,
+                  tone: 'ok',
+                },
+                {
+                  label: 'model-backed',
+                  value: items.filter((s) => s.llm).length,
+                  tone: 'info',
+                },
+              ]}
+            />
+          }
+        >
           <DataTable
             rows={items}
             rowKey={(s) => s.id}

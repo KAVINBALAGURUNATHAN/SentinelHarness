@@ -109,21 +109,46 @@ export function Dot({ tone, live }: { tone: Tone; live?: boolean }) {
 
 /* ------------------------------------------------------------------ badge --- */
 
+/**
+ * State label.
+ *
+ * Deliberately not a filled pill. A table with a coloured capsule on every row
+ * reads as chrome and buries the value the row is actually about; the state is
+ * carried by a small flat indicator plus the word itself in a muted semantic
+ * colour. `solid` is available for the rare place a badge must survive being
+ * scanned out of context, and is used sparingly.
+ */
 export function Badge({
   tone = 'neutral',
   children,
   mono,
+  solid,
 }: {
   tone?: Tone;
   children: ReactNode;
   mono?: boolean;
+  solid?: boolean;
 }) {
+  if (solid) {
+    return (
+      <span
+        className={`inline-flex items-center rounded px-1.5 py-px text-[10.5px] font-medium uppercase tracking-[0.04em] ring-1 ring-inset ring-current/25 ${TONE_BG[tone]} ${
+          mono ? 'mono' : ''
+        }`}
+      >
+        {children}
+      </span>
+    );
+  }
   return (
     <span
-      className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium leading-5 ring-1 ring-inset ring-current/20 ${TONE_BG[tone]} ${
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] ${TONE_FG[tone]} ${
         mono ? 'mono' : ''
       }`}
     >
+      {tone !== 'neutral' && (
+        <span className={`h-1 w-1 rounded-full ${TONE_DOT[tone]}`} aria-hidden />
+      )}
       {children}
     </span>
   );
@@ -222,15 +247,45 @@ export function Section({
   flush?: boolean;
 }) {
   return (
-    <section className="rounded-lg border border-line bg-panel">
+    <section className="surface">
       {title && (
-        <header className="flex h-11 items-center justify-between gap-3 border-b border-line px-4">
-          <h2 className="text-[13px] font-semibold tracking-tight text-fg">{title}</h2>
-          {action}
+        <header className="flex min-h-[42px] flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-line px-3.5 py-2">
+          <h2 className="flex items-center gap-2.5 text-[12.5px] font-semibold tracking-tight text-fg">
+            {title}
+          </h2>
+          {action && <div className="flex items-center gap-2">{action}</div>}
         </header>
       )}
-      <div className={flush ? '' : 'p-4'}>{children}</div>
+      <div className={flush ? '' : 'p-3.5'}>{children}</div>
     </section>
+  );
+}
+
+/* ------------------------------------------------------------ header stats --- */
+
+/**
+ * Counters that belong to a table, rendered inside its header rather than
+ * floating above it as cards. Keeping them here means the table and the
+ * numbers describing it cannot disagree about scope.
+ */
+export function HeaderStats({
+  items,
+}: {
+  items: { label: string; value: number | string | null; tone?: Tone }[];
+}) {
+  return (
+    <div className="flex items-center gap-x-4">
+      {items.map((m) => (
+        <span key={m.label} className="flex items-baseline gap-1.5">
+          <span
+            className={`tnum text-[13px] font-semibold ${m.tone ? TONE_FG[m.tone] : 'text-fg'}`}
+          >
+            {m.value ?? '—'}
+          </span>
+          <span className="text-[11px] text-fg-3">{m.label}</span>
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -292,6 +347,7 @@ export function DataTable<T>({
   renderExpanded,
   empty,
   minWidth = 'min-w-[520px]',
+  rowTone,
 }: {
   columns: Column<T>[];
   rows: T[];
@@ -309,6 +365,11 @@ export function DataTable<T>({
    * column is clipped rather than merely tight.
    */
   minWidth?: string;
+  /**
+   * Optional severity rail per row — a 2px inset indicator rather than a
+   * coloured capsule in a cell. Returns undefined for rows that carry no state.
+   */
+  rowTone?: (row: T) => Tone | undefined;
 }) {
   if (!rows.length && empty) return <>{empty}</>;
 
@@ -322,7 +383,7 @@ export function DataTable<T>({
             {columns.map((c) => (
               <th
                 key={c.key}
-                className={`whitespace-nowrap px-4 py-2.5 text-[11px] font-medium tracking-wide text-fg-3 ${
+                className={`whitespace-nowrap px-3.5 py-2 text-[10.5px] font-medium uppercase tracking-[0.06em] text-fg-3 ${
                   c.align === 'right' ? 'text-right' : 'text-left'
                 } ${c.width ?? ''}`}
               >
@@ -344,14 +405,16 @@ export function DataTable<T>({
                       ? () => (onToggle ? onToggle(key) : onRowClick?.(row))
                       : undefined
                   }
-                  className={`border-b border-line/60 transition-colors ${
-                    interactive ? 'cursor-pointer hover:bg-white/[0.035]' : ''
-                  } ${isActive ? 'bg-white/[0.05]' : ''}`}
+                  className={`row-hover border-b border-line/50 ${
+                    interactive ? 'cursor-pointer' : ''
+                  } ${isActive ? 'bg-white/[0.04]' : ''} ${
+                    rowTone?.(row) ? `rail ${TONE_FG[rowTone(row)!]}` : ''
+                  }`}
                 >
                   {columns.map((c) => (
                     <td
                       key={c.key}
-                      className={`px-4 py-3 align-middle ${
+                      className={`px-3.5 py-2.5 align-middle ${
                         c.align === 'right' ? 'text-right' : 'text-left'
                       }`}
                     >
@@ -360,8 +423,8 @@ export function DataTable<T>({
                   ))}
                 </tr>
                 {isOpen && renderExpanded && (
-                  <tr className="border-b border-line/70 bg-canvas">
-                    <td colSpan={columns.length} className="px-4 py-3">
+                  <tr className="border-b border-line/60 bg-canvas">
+                    <td colSpan={columns.length} className="px-3.5 py-3">
                       {renderExpanded(row)}
                     </td>
                   </tr>
@@ -493,4 +556,151 @@ export function CompactMetrics({ items }: { items: CompactMetric[] }) {
       ))}
     </div>
   );
+}
+
+/* ----------------------------------------------------------------- inputs --- */
+
+/**
+ * Docked filter toolbar.
+ *
+ * Sits flush under a section header and shares its border, so filters read as
+ * belonging to the table rather than floating above it. Controls are 26px so a
+ * full row of them costs one line of vertical space.
+ */
+export function Toolbar({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-canvas/40 px-3.5 py-2">
+      {children}
+    </div>
+  );
+}
+
+const CONTROL =
+  'h-[26px] rounded border border-line bg-panel px-2 text-[12px] text-fg-2 transition-colors hover:border-line-strong focus:border-line-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-info';
+
+export function SearchInput({
+  value,
+  onChange,
+  placeholder,
+  label,
+  className = 'w-52',
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  label: string;
+  className?: string;
+}) {
+  return (
+    <div className={`relative ${className}`}>
+      <svg
+        viewBox="0 0 16 16"
+        className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-fg-3"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        aria-hidden
+      >
+        <circle cx="7" cy="7" r="4.25" />
+        <path d="M10.2 10.2 14 14" strokeLinecap="round" />
+      </svg>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        aria-label={label}
+        className={`${CONTROL} w-full pl-7 placeholder:text-fg-3`}
+      />
+    </div>
+  );
+}
+
+export function Select<T extends string>({
+  value,
+  onChange,
+  options,
+  label,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: string }[];
+  label: string;
+}) {
+  return (
+    <label className="flex items-center gap-1.5">
+      <span className="text-[11px] text-fg-3">{label}</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value as T)}
+        aria-label={label}
+        className={`${CONTROL} cursor-pointer pr-1`}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** Segmented control. One choice from a small set, no dropdown affordance. */
+export function Segmented<T extends string>({
+  value,
+  onChange,
+  options,
+  label,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: string }[];
+  label: string;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex h-[26px] items-center rounded border border-line bg-panel p-px"
+    >
+      {options.map((o) => (
+        <button
+          key={o.value}
+          onClick={() => onChange(o.value)}
+          aria-pressed={value === o.value}
+          className={`h-full rounded-[3px] px-2 text-[11.5px] transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-info ${
+            value === o.value
+              ? 'bg-overlay text-fg'
+              : 'text-fg-3 hover:text-fg-2'
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Pushes the controls after it to the right of a toolbar. */
+export function ToolbarSpacer() {
+  return <span className="flex-1" aria-hidden />;
+}
+
+/**
+ * Relative age, falling back to a date once it stops being useful.
+ *
+ * A bare clock time is misleading in any table spanning more than a day: rows
+ * sort correctly by timestamp but read as out of order, because 16:21 sits
+ * above 23:22 from the previous evening.
+ */
+export function relTime(ts: number, now = Date.now()) {
+  const s = Math.max(0, Math.round((now - ts) / 1000));
+  if (s < 45) return 'just now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.round(h / 24);
+  if (d < 7) return `${d}d ago`;
+  return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
