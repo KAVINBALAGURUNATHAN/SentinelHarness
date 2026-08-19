@@ -184,7 +184,11 @@ function LoadingSkeleton() {
 
 function useHashRoute(): [RouteId, (r: RouteId) => void] {
   const read = (): RouteId => {
-    const raw = window.location.hash.replace(/^#\/?/, '');
+    // Strip the query string before matching. Screen filters are URL-synced, so
+    // the hash becomes `#/incidents?severity=critical` — matching the whole
+    // thing against the route list failed and silently bounced to Overview,
+    // which looked exactly like the filter returning no results.
+    const raw = window.location.hash.replace(/^#\/?/, '').split('?')[0] ?? '';
     return (ROUTE_IDS as readonly string[]).includes(raw)
       ? (raw as RouteId)
       : 'overview';
@@ -198,6 +202,8 @@ function useHashRoute(): [RouteId, (r: RouteId) => void] {
   }, []);
 
   const navigate = (r: RouteId) => {
+    // Filters belong to the screen that set them, so they are dropped on the
+    // way out rather than leaking into the next screen's query string.
     window.location.hash = `/${r}`;
     setRoute(r);
   };

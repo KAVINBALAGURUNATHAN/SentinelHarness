@@ -35,6 +35,7 @@ import {
   ruleTriggerCounts,
 } from './derive';
 import type { Harness } from './useHarness';
+import { useUrlState } from './useUrlState';
 
 /**
  * Console screens built on the derivation layer.
@@ -281,6 +282,28 @@ function ToolCallDetail({ call }: { call: FlatToolCall }) {
 
 /* ============================================================= incidents === */
 
+export const SORT_KEYS = ['time', 'severity', 'tool', 'status'] as const;
+export type SortKey = (typeof SORT_KEYS)[number];
+
+const SEVERITY_RANK = { critical: 0, warning: 1 } as const;
+
+/** Stable ordering by the chosen column, newest-first as the tiebreak. */
+function sortIncidents(rows: Incident[], key: SortKey): Incident[] {
+  const byTime = (a: Incident, b: Incident) => b.detectedAt - a.detectedAt;
+  return [...rows].sort((a, b) => {
+    switch (key) {
+      case 'severity':
+        return SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || byTime(a, b);
+      case 'tool':
+        return (a.tool ?? '').localeCompare(b.tool ?? '') || byTime(a, b);
+      case 'status':
+        return a.status.localeCompare(b.status) || byTime(a, b);
+      default:
+        return byTime(a, b);
+    }
+  });
+}
+
 export function IncidentsPage({
   h,
   onOpenRun,
@@ -290,9 +313,18 @@ export function IncidentsPage({
 }) {
   const incidents = useMemo(() => deriveIncidents(h.runs), [h.runs]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [severity, setSeverity] = useState<'all' | 'critical' | 'warning'>('all');
-  const [state, setState] = useState<'all' | 'open'>('all');
-  const [query, setQuery] = useState('');
+  // Filters live in the URL so a view can be linked to, not just described.
+  const [severity, setSeverity] = useUrlState<'all' | 'critical' | 'warning'>(
+    'severity',
+    'all',
+    ['all', 'critical', 'warning'] as const,
+  );
+  const [state, setState] = useUrlState<'all' | 'open'>('state', 'all', [
+    'all',
+    'open',
+  ] as const);
+  const [query, setQuery] = useUrlState<string>('q', '');
+  const [sort, setSort] = useUrlState<SortKey>('sort', 'time', SORT_KEYS);
   const toggle = (k: string) =>
     setExpanded((p) => {
       const n = new Set(p);
@@ -303,15 +335,18 @@ export function IncidentsPage({
   const open = incidents.filter((i) => i.status === 'open').length;
   const critical = incidents.filter((i) => i.severity === 'critical').length;
 
-  const rows = incidents.filter((i) => {
-    if (severity !== 'all' && i.severity !== severity) return false;
-    if (state === 'open' && i.status !== 'open') return false;
-    if (!query.trim()) return true;
-    const q = query.trim().toLowerCase();
-    return `${i.id} ${i.title} ${i.tool ?? ''} ${i.scenario} ${i.agentName}`
-      .toLowerCase()
-      .includes(q);
-  });
+  const rows = sortIncidents(
+    incidents.filter((i) => {
+      if (severity !== 'all' && i.severity !== severity) return false;
+      if (state === 'open' && i.status !== 'open') return false;
+      if (!query.trim()) return true;
+      const q = query.trim().toLowerCase();
+      return `${i.id} ${i.title} ${i.tool ?? ''} ${i.scenario} ${i.agentName}`
+        .toLowerCase()
+        .includes(q);
+    }),
+    sort,
+  );
 
   return (
     <div className="space-y-3">
@@ -331,6 +366,7 @@ export function IncidentsPage({
         <Toolbar>
           <Segmented
             label="State"
+            testId="filter-state"
             value={state}
             onChange={setState}
             options={[
@@ -340,6 +376,7 @@ export function IncidentsPage({
           />
           <Select
             label="Severity"
+            testId="filter-severity"
             value={severity}
             onChange={setSeverity}
             options={[
@@ -348,12 +385,25 @@ export function IncidentsPage({
               { value: 'warning', label: 'Warning' },
             ]}
           />
+          <Select
+            label="Sort"
+            testId="filter-sort"
+            value={sort}
+            onChange={setSort}
+            options={[
+              { value: 'time', label: 'Newest' },
+              { value: 'severity', label: 'Severity' },
+              { value: 'tool', label: 'Tool' },
+              { value: 'status', label: 'Status' },
+            ]}
+          />
           <ToolbarSpacer />
-          <span className="tnum text-[11px] text-fg-3">
+          <span data-testid="incident-count" className="tnum text-[11px] text-fg-3">
             {rows.length} of {incidents.length}
           </span>
           <SearchInput
             label="Filter incidents"
+            testId="search-input"
             value={query}
             onChange={setQuery}
             placeholder="id, tool, agent"
@@ -362,6 +412,7 @@ export function IncidentsPage({
         </Toolbar>
         <DataTable<Incident>
           rows={rows}
+          testId="incident"
           rowTone={(i) => (i.status === 'open' ? 'warn' : undefined)}
           rowKey={(i) => i.id}
           expanded={expanded}
@@ -881,51 +932,125 @@ export function ObservabilityPage({ h }: { h: Harness }) {
 }
 
 /**
- * Runs per bucket, with the share that became incidents. Drawn as bars rather
- * than a smoothed line because the underlying data is discrete counts, and a
- * curve through them would imply a continuity that is not there.
+ * Throughput against escalation over the window.
+ *
+ * Two stacked areas from one dataset: total supervised runs, and the share of
+ * them that ended as incidents. Drawn as SVG paths rather than pulling in a
+ * charting library — the shape is a monotone area over ~32 evenly spaced
+ * buckets, which is a `d` string, not a dependency.
+ *
+ * Smoothing is deliberately mild. These are discrete counts, and a heavily
+ * curved spline through them implies a continuity the data does not have.
  */
 function ActivityChart({ buckets }: { buckets: ReturnType<typeof bucketRuns> }) {
+  const W = 1000;
+  const H = 160;
   const max = Math.max(1, ...buckets.map((b) => b.runs));
+  const step = W / Math.max(1, buckets.length - 1);
+  const y = (v: number) => H - (v / max) * (H - 8);
+
+  const path = (pick: (b: (typeof buckets)[number]) => number) => {
+    const pts = buckets.map((b, i) => [i * step, y(pick(b))] as const);
+    let d = `M ${pts[0]![0]} ${pts[0]![1]}`;
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, y0] = pts[i - 1]!;
+      const [x1, y1] = pts[i]!;
+      const cx = (x0 + x1) / 2;
+      d += ` C ${cx} ${y0}, ${cx} ${y1}, ${x1} ${y1}`;
+    }
+    return d;
+  };
+
+  const area = (d: string) => `${d} L ${W} ${H} L 0 ${H} Z`;
+  const runsLine = path((b) => b.runs);
+  const incLine = path((b) => b.incidents);
+  const peak = buckets.reduce((a, b) => (b.runs > a.runs ? b : a), buckets[0]!);
+
   return (
     <div>
-      <div className="flex h-32 items-end gap-px" role="img" aria-label="Runs over time">
-        {buckets.map((b, i) => {
-          const h = (b.runs / max) * 100;
-          const bad = b.runs ? (b.incidents / b.runs) * h : 0;
-          return (
+      <div className="relative">
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          preserveAspectRatio="none"
+          className="h-40 w-full"
+          role="img"
+          aria-label={`Supervised runs over time, peaking at ${max} per bucket`}
+        >
+          <defs>
+            <linearGradient id="runsFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--color-info)" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="var(--color-info)" stopOpacity="0.02" />
+            </linearGradient>
+            <linearGradient id="incFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--color-danger)" stopOpacity="0.34" />
+              <stop offset="100%" stopColor="var(--color-danger)" stopOpacity="0.03" />
+            </linearGradient>
+          </defs>
+
+          {/* Faint reference lines at quarter, half and three-quarter peak. */}
+          {[0.25, 0.5, 0.75].map((f) => (
+            <line
+              key={f}
+              x1="0"
+              x2={W}
+              y1={y(max * f)}
+              y2={y(max * f)}
+              stroke="currentColor"
+              className="text-line"
+              strokeWidth="1"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+
+          <path d={area(runsLine)} fill="url(#runsFill)" />
+          <path
+            d={runsLine}
+            fill="none"
+            stroke="var(--color-info)"
+            strokeWidth="1.5"
+            vectorEffect="non-scaling-stroke"
+          />
+          <path d={area(incLine)} fill="url(#incFill)" />
+          <path
+            d={incLine}
+            fill="none"
+            stroke="var(--color-danger)"
+            strokeWidth="1.5"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+
+        {/* Hover targets sit above the chart so every bucket stays inspectable
+            without turning the SVG into an event surface. */}
+        <div className="absolute inset-0 flex">
+          {buckets.map((b, i) => (
             <div
               key={i}
-              className="group relative flex-1"
-              title={`${new Date(b.t).toLocaleTimeString()} — ${b.runs} run${
-                b.runs === 1 ? '' : 's'
-              }, ${b.incidents} incident${b.incidents === 1 ? '' : 's'}, ${b.calls} calls`}
-            >
-              <div className="flex h-32 flex-col justify-end">
-                <div
-                  className="w-full bg-danger/70"
-                  style={{ height: `${bad}%` }}
-                  aria-hidden
-                />
-                <div
-                  className="w-full bg-info/50 transition-colors group-hover:bg-info/80"
-                  style={{ height: `${h - bad}%` }}
-                  aria-hidden
-                />
-              </div>
-            </div>
-          );
-        })}
+              className="flex-1 transition-colors hover:bg-white/[0.03]"
+              title={`${new Date(b.t).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              })} — ${b.runs} run${b.runs === 1 ? '' : 's'}, ${b.incidents} incident${
+                b.incidents === 1 ? '' : 's'
+              }, ${b.calls} tool calls`}
+            />
+          ))}
+        </div>
       </div>
-      <div className="mt-2 flex items-center gap-4 text-[11px] text-fg-3">
+
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-fg-3">
         <span className="flex items-center gap-1.5">
-          <span className="h-2 w-2 bg-info/50" aria-hidden /> runs
+          <span className="h-px w-3 bg-info" aria-hidden /> supervised runs
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="h-2 w-2 bg-danger/70" aria-hidden /> ended as incidents
+          <span className="h-px w-3 bg-danger" aria-hidden /> ended as incidents
         </span>
         <span className="tnum ml-auto">
-          peak {max} / bucket
+          peak {max} at{' '}
+          {new Date(peak.t).toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+          })}
         </span>
       </div>
     </div>

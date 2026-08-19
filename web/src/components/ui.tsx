@@ -348,6 +348,7 @@ export function DataTable<T>({
   empty,
   minWidth = 'min-w-[520px]',
   rowTone,
+  testId,
 }: {
   columns: Column<T>[];
   rows: T[];
@@ -370,6 +371,8 @@ export function DataTable<T>({
    * coloured capsule in a cell. Returns undefined for rows that carry no state.
    */
   rowTone?: (row: T) => Tone | undefined;
+  /** Prefix for per-row test ids: `${testId}-row-${rowKey(row)}`. */
+  testId?: string;
 }) {
   if (!rows.length && empty) return <>{empty}</>;
 
@@ -400,6 +403,8 @@ export function DataTable<T>({
             return (
               <Fragment key={key}>
                 <tr
+                  data-testid={testId ? `${testId}-row-${key}` : undefined}
+                  data-row-key={key}
                   onClick={
                     interactive
                       ? () => (onToggle ? onToggle(key) : onRowClick?.(row))
@@ -423,7 +428,10 @@ export function DataTable<T>({
                   ))}
                 </tr>
                 {isOpen && renderExpanded && (
-                  <tr className="border-b border-line/60 bg-canvas">
+                  <tr
+                    data-testid={testId ? `${testId}-detail-${key}` : undefined}
+                    className="border-b border-line/60 bg-canvas"
+                  >
                     <td colSpan={columns.length} className="px-3.5 py-3">
                       {renderExpanded(row)}
                     </td>
@@ -584,12 +592,14 @@ export function SearchInput({
   placeholder,
   label,
   className = 'w-52',
+  testId,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   label: string;
   className?: string;
+  testId?: string;
 }) {
   return (
     <div className={`relative ${className}`}>
@@ -609,6 +619,7 @@ export function SearchInput({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={label}
+        data-testid={testId}
         className={`${CONTROL} w-full pl-7 placeholder:text-fg-3`}
       />
     </div>
@@ -620,11 +631,13 @@ export function Select<T extends string>({
   onChange,
   options,
   label,
+  testId,
 }: {
   value: T;
   onChange: (v: T) => void;
   options: { value: T; label: string }[];
   label: string;
+  testId?: string;
 }) {
   return (
     <label className="flex items-center gap-1.5">
@@ -633,6 +646,7 @@ export function Select<T extends string>({
         value={value}
         onChange={(e) => onChange(e.target.value as T)}
         aria-label={label}
+        data-testid={testId}
         className={`${CONTROL} cursor-pointer pr-1`}
       >
         {options.map((o) => (
@@ -651,11 +665,13 @@ export function Segmented<T extends string>({
   onChange,
   options,
   label,
+  testId,
 }: {
   value: T;
   onChange: (v: T) => void;
   options: { value: T; label: string }[];
   label: string;
+  testId?: string;
 }) {
   return (
     <div
@@ -668,6 +684,7 @@ export function Segmented<T extends string>({
           key={o.value}
           onClick={() => onChange(o.value)}
           aria-pressed={value === o.value}
+          data-testid={testId ? `${testId}-${o.value}` : undefined}
           className={`h-full rounded-[3px] px-2 text-[11.5px] transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-info ${
             value === o.value
               ? 'bg-overlay text-fg'

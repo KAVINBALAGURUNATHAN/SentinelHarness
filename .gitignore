@@ -5,3 +5,7 @@ dist/
 server/data/
 *.log
 .DS_Store
+
+# Playwright
+web/test-results/
+web/playwright-report/
