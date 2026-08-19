@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { RunView } from './components/RunView';
+import { CountUp } from './components/reactbits/CountUp';
+import { SpotlightCard } from './components/reactbits/SpotlightCard';
 import {
   Badge,
   Button,
@@ -151,6 +153,74 @@ function QuickDemo({
   );
 }
 
+
+/**
+ * The four numbers that describe the whole store.
+ *
+ * Spotlight surfaces from React Bits, with the highlight kept white and low —
+ * colour here belongs to severity. The counters animate on change because
+ * these are fed live over SSE and the update is the event worth noticing;
+ * they resolve instantly under `prefers-reduced-motion`.
+ */
+function KpiRow({ h }: { h: Harness }) {
+  const items: {
+    label: string;
+    value: number;
+    hint: string;
+    tone?: Tone;
+  }[] = [
+    {
+      label: 'Runs',
+      value: h.stats.runs,
+      hint: h.stats.lifetime ? 'supervised executions, all time' : 'recent executions',
+    },
+    {
+      label: 'Awaiting review',
+      value: h.stats.review,
+      tone: h.stats.review > 0 ? 'warn' : undefined,
+      hint: 'harness declined to decide',
+    },
+    {
+      label: 'Self-healed',
+      value: h.stats.healed,
+      tone: 'ok',
+      hint: 'recovered after correction',
+    },
+    {
+      label: 'Stopped',
+      value: h.stats.stopped,
+      tone: 'danger',
+      hint: 'killed or escalated',
+    },
+  ];
+
+  return (
+    <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+      {items.map((m) => (
+        <SpotlightCard key={m.label} className="px-3.5 py-3">
+          <div className="flex items-center gap-1.5">
+            {m.tone && <Dot tone={m.tone} />}
+            <span className="text-[11px] font-medium text-fg-3">{m.label}</span>
+          </div>
+          <CountUp
+            to={m.value}
+            className={`tnum mt-1.5 block text-[22px] font-semibold leading-none tracking-tight ${
+              m.tone === 'warn'
+                ? 'text-warn'
+                : m.tone === 'ok'
+                  ? 'text-ok'
+                  : m.tone === 'danger'
+                    ? 'text-danger'
+                    : 'text-fg'
+            }`}
+          />
+          <p className="mt-1.5 text-[10.5px] text-fg-3">{m.hint}</p>
+        </SpotlightCard>
+      ))}
+    </div>
+  );
+}
+
 export function OverviewPage({
   h,
   onViewAudit,
@@ -177,35 +247,7 @@ export function OverviewPage({
   return (
     <div className="space-y-3">
       <Premise />
-      <MetricStrip
-        items={[
-          {
-            label: 'Runs',
-            value: h.stats.runs,
-            // Say which population the number covers. It used to read as a
-            // total while counting only the loaded page.
-            hint: h.stats.lifetime ? 'supervised executions, all time' : 'recent executions',
-          },
-          {
-            label: 'Awaiting review',
-            value: h.stats.review,
-            tone: h.stats.review > 0 ? 'warn' : 'neutral',
-            hint: 'harness declined to decide',
-          },
-          {
-            label: 'Self-healed',
-            value: h.stats.healed,
-            tone: 'ok',
-            hint: 'recovered after correction',
-          },
-          {
-            label: 'Stopped',
-            value: h.stats.stopped,
-            tone: 'danger',
-            hint: 'killed or escalated',
-          },
-        ]}
-      />
+      <KpiRow h={h} />
       <QuickDemo h={h} onStarted={scrollToRun} onAllScenarios={onAllScenarios} />
       <div ref={runRef} className="scroll-mt-4">
         <RunView
