@@ -190,6 +190,7 @@ export function Button({
   size = 'md',
   disabled,
   title,
+  testId,
 }: {
   children: ReactNode;
   onClick?: () => void;
@@ -197,6 +198,7 @@ export function Button({
   size?: 'sm' | 'md';
   disabled?: boolean;
   title?: string;
+  testId?: string;
 }) {
   // Sharp corners, uppercase, no fill. The one exception is `primary`, which
   // is reserved for the single committing action on a screen — saving policy,
@@ -218,6 +220,7 @@ export function Button({
       onClick={onClick}
       disabled={disabled}
       title={title}
+      data-testid={testId}
       className={`${base} ${variants[variant]} ${sizes[size]}`}
     >
       {children}

@@ -115,6 +115,22 @@ function QuickDemo({
 
   const running = h.runs.find((r) => r.status === 'running')?.scenario ?? null;
 
+  // ⌘1 / ⌘2 / ⌘3 fire the three demo scenarios. Bound here rather than in the
+  // shell so the shortcut cannot outlive the panel that documents it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      const i = ['1', '2', '3'].indexOf(e.key);
+      if (i === -1 || !headline[i]) return;
+      const target = headline[i]!.s!;
+      if (!target.available || h.starting) return;
+      e.preventDefault();
+      void h.start(target.id).then((id) => id && onStarted());
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [headline, h, onStarted]);
+
   return (
     <Section
       title="Run a supervised agent"
@@ -129,16 +145,29 @@ function QuickDemo({
       flush
     >
       <div className="grid gap-px bg-line sm:grid-cols-3">
-        {headline.map(({ s, outcome, tone, blurb }) => {
+        {headline.map(({ s, outcome, tone, blurb }, i) => {
           const busy = running === s!.id || h.starting === s!.id;
+          const accent =
+            tone === 'ok'
+              ? 'border-t-ok/60'
+              : tone === 'danger'
+                ? 'border-t-danger/60'
+                : 'border-t-warn/60';
           return (
-            <div key={s!.id} className="flex flex-col gap-2 bg-panel p-4">
+            <div
+              key={s!.id}
+              className={`flex flex-col gap-2 border-t-2 bg-panel p-4 ${accent}`}
+            >
               <div className="flex items-center gap-2">
                 <Dot tone={tone} />
                 <span className="text-[12.5px] font-medium text-fg">{outcome}</span>
+                <span className="mono ml-auto text-[10.5px] text-fg-3">
+                  {s!.id}
+                </span>
               </div>
               <p className="min-h-[32px] text-[12px] leading-snug text-fg-3">{blurb}</p>
               <Button
+                testId="btn-run-scenario"
                 disabled={h.starting !== null || busy || !s!.available}
                 onClick={async () => {
                   const id = await h.start(s!.id);
@@ -146,6 +175,7 @@ function QuickDemo({
                 }}
               >
                 {busy ? 'Running…' : 'Run'}
+                <kbd className="mono ml-1 text-[10px] opacity-60">⌘{i + 1}</kbd>
               </Button>
             </div>
           );

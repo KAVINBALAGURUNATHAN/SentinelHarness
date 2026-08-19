@@ -88,27 +88,63 @@ export function flattenToolCalls(runs: Run[]): FlatToolCall[] {
  */
 export interface PolicyCheck {
   label: string;
-  passed: boolean;
+  /**
+   * Three states, not two. A gate that never ran because an earlier one
+   * refused the call is not a gate that passed, and rendering it with a tick
+   * claimed the harness had verified something it never looked at.
+   */
+  status: 'passed' | 'failed' | 'skipped';
   note?: string;
 }
 
 export function policyChecks(call: ToolCall): PolicyCheck[] {
-  const k = call.blockedKind;
-  const failed = (kind: ToolCall['blockedKind']) => k === kind;
-  // Gates are evaluated in this order; once one fails the rest never ran.
-  const order: { kind: NonNullable<ToolCall['blockedKind']>; label: string }[] = [
-    { kind: 'redundant_call', label: 'Not a redundant repeat' },
-    { kind: 'budget_exceeded', label: 'Within call budget' },
-    { kind: 'unknown_tool', label: 'Tool exists in registry' },
-    { kind: 'disallowed_tool', label: 'Tool is on the allowlist' },
-    { kind: 'tool_timeout', label: 'Completed inside per-call timeout' },
+  // Each gate needs both readings. Keeping only the affirmative wording made
+  // the panel state "Tool is on the allowlist" beside a cross on the very call
+  // that was refused for not being on it.
+  const order: {
+    kind: NonNullable<ToolCall['blockedKind']>;
+    pass: string;
+    fail: string;
+  }[] = [
+    {
+      kind: 'redundant_call',
+      pass: 'Not a redundant repeat',
+      fail: 'Refused as a redundant repeat',
+    },
+    {
+      kind: 'budget_exceeded',
+      pass: 'Within call budget',
+      fail: 'Tool-call budget already spent',
+    },
+    {
+      kind: 'unknown_tool',
+      pass: 'Tool exists in registry',
+      fail: 'Tool does NOT exist in the registry',
+    },
+    {
+      kind: 'disallowed_tool',
+      pass: 'Tool is on the allowlist',
+      fail: 'Tool is NOT on the allowlist',
+    },
+    {
+      kind: 'tool_timeout',
+      pass: 'Completed inside per-call timeout',
+      fail: 'Exceeded the per-call timeout',
+    },
   ];
-  const failedAt = order.findIndex((g) => failed(g.kind));
+
+  const failedAt = order.findIndex((g) => g.kind === call.blockedKind);
+
   return order.map((g, i) => {
-    if (failedAt === -1) return { label: g.label, passed: true };
-    if (i < failedAt) return { label: g.label, passed: true };
-    if (i === failedAt) return { label: g.label, passed: false, note: call.error };
-    return { label: g.label, passed: true, note: 'not reached — refused earlier' };
+    if (failedAt === -1) return { label: g.pass, status: 'passed' as const };
+    if (i < failedAt) return { label: g.pass, status: 'passed' as const };
+    if (i === failedAt)
+      return { label: g.fail, status: 'failed' as const, note: call.error };
+    return {
+      label: g.pass,
+      status: 'skipped' as const,
+      note: 'Call was refused before execution',
+    };
   });
 }
 

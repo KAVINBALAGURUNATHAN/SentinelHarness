@@ -189,7 +189,7 @@ export function ToolCallsPage({ h }: { h: Harness }) {
 function ToolCallDetail({ call }: { call: FlatToolCall }) {
   const [tab, setTab] = useState<'input' | 'output' | 'checks'>('input');
   const checks = policyChecks(call.call);
-  const refusedAt = checks.find((c) => !c.passed);
+  const refusedAt = checks.find((c) => c.status === 'failed');
 
   return (
     <Section
@@ -254,20 +254,39 @@ function ToolCallDetail({ call }: { call: FlatToolCall }) {
           ))}
         {tab === 'checks' && (
           <ul className="space-y-1.5">
-            {checks.map((c) => (
-              <li key={c.label} className="flex items-start gap-2 text-[12.5px]">
-                <span
-                  aria-hidden
-                  className={`mt-[3px] ${c.passed ? 'text-ok' : 'text-danger'}`}
-                >
-                  {c.passed ? '✓' : '✕'}
-                </span>
-                <span className={c.passed ? 'text-fg-2' : 'text-danger'}>
-                  {c.label}
-                  {c.note && <span className="ml-1.5 text-fg-3">— {c.note}</span>}
-                </span>
-              </li>
-            ))}
+            {checks.map((c) => {
+              const mark = { passed: '✓', failed: '✕', skipped: '—' }[c.status];
+              const tone = {
+                passed: 'text-ok',
+                failed: 'text-danger',
+                skipped: 'text-fg-3',
+              }[c.status];
+              const body = {
+                passed: 'text-fg-2',
+                failed: 'text-danger',
+                skipped: 'text-fg-3',
+              }[c.status];
+              return (
+                <li key={c.label} className="flex items-start gap-2 text-[12.5px]">
+                  <span aria-hidden className={`mono mt-[2px] w-3 shrink-0 ${tone}`}>
+                    {mark}
+                  </span>
+                  <span className={`${body} min-w-0`}>
+                    {c.status === 'skipped' ? (
+                      <>
+                        Not evaluated
+                        <span className="text-fg-3"> · {c.label}</span>
+                      </>
+                    ) : (
+                      c.label
+                    )}
+                    {c.note && (
+                      <span className="block text-[11.5px] text-fg-3">{c.note}</span>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
             {!refusedAt && (
               <li className="pt-1 text-[12px] text-fg-3">
                 Every gate ran and permitted the call.

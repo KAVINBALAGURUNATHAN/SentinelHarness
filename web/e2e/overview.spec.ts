@@ -19,7 +19,10 @@ test.describe('overview', () => {
     await page.goto('/#/overview');
     await expect(page.getByText('Current run')).toBeVisible();
 
-    const runButtons = page.getByRole('button', { name: 'Run', exact: true });
+    // Targeted by testid rather than accessible name: the buttons carry a
+    // keyboard-shortcut hint, so their name is "Run ⌘1" and an exact-name
+    // match silently found nothing.
+    const runButtons = page.getByTestId('btn-run-scenario');
     const count = await runButtons.count();
     expect(count).toBeGreaterThan(0);
 
