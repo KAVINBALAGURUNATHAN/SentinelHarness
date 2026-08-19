@@ -13,6 +13,7 @@ import {
   STATUS_LABEL,
   STATUS_TONE,
   SEVERITY_TONE,
+  TONE_FG,
   Section,
   StatusIndicator,
   type Tone,
@@ -476,10 +477,16 @@ function ReviewPanel({
   };
 
   return (
-    <section className="rounded-lg border border-line border-l-2 border-l-warn bg-panel">
+    <section className="rounded-lg border border-line bg-panel">
       <header className="border-b border-line px-4 py-3">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 className="text-[14px] font-semibold tracking-tight text-fg">
+          {/* State reads from a dot and the heading colour. A thick coloured
+              left rail is the most recognisable tell of generated UI, and it
+              carried this signal alone until now. */}
+          <h2
+            className={`flex items-center gap-2 text-[14px] font-semibold tracking-tight ${TONE_FG.warn}`}
+          >
+            <Dot tone="warn" />
             Awaiting human review
           </h2>
           <p className="text-[12.5px] text-fg-2">
@@ -546,9 +553,12 @@ function InterventionSummary({ run }: { run: Run }) {
   // panel on the page vanishes exactly when the agent behaved.
   if (!run.interventions.length || !lead) {
     return (
-      <section className="rounded-lg border border-line border-l-2 border-l-ok bg-panel">
+      <section className="rounded-lg border border-line bg-panel">
         <header className="flex flex-wrap items-baseline gap-x-3 border-b border-line px-4 py-3">
-          <h2 className="text-[14px] font-semibold tracking-tight text-fg">
+          <h2
+            className={`flex items-center gap-2 text-[14px] font-semibold tracking-tight ${TONE_FG.ok}`}
+          >
+            <Dot tone="ok" />
             {STATUS_LABEL[run.status]}
           </h2>
           <p className="text-[12.5px] text-fg-2">No intervention was needed</p>
@@ -588,19 +598,14 @@ function InterventionSummary({ run }: { run: Run }) {
         ? `Failed ${run.attempts.length} supervised attempts. Escalated to a human operator.`
         : `Attempt ${run.attempts.length} passed. Output accepted.`;
 
-  const accent = {
-    ok: 'border-l-ok',
-    warn: 'border-l-warn',
-    danger: 'border-l-danger',
-    info: 'border-l-info',
-    neutral: 'border-l-line-strong',
-  }[tone];
-
   return (
-    <section className={`rounded-lg border border-line border-l-2 bg-panel ${accent}`}>
+    <section className="rounded-lg border border-line bg-panel">
       <header className="border-b border-line px-4 py-3">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 className="text-[14px] font-semibold tracking-tight text-fg">
+          <h2
+            className={`flex items-center gap-2 text-[14px] font-semibold tracking-tight ${TONE_FG[tone]}`}
+          >
+            <Dot tone={tone} live={run.status === 'running'} />
             {STATUS_LABEL[run.status]}
           </h2>
           <p className="text-[12.5px] text-fg-2">{lead.message}</p>
@@ -889,8 +894,21 @@ export function RunView({
   const elapsed = useElapsed(run);
   const [selectedAttempt, setSelectedAttempt] = useState<string | null>(null);
 
-  // Clear the side panel when the run changes.
-  useEffect(() => setSelectedAttempt(null), [run?.id]);
+  /**
+   * The attempt worth showing first: the one that carries findings, otherwise
+   * the last. Defaulting to nothing left a 360px panel reading "No attempt
+   * selected" on every run — dead space in the primary viewport, hiding the
+   * detail the screen exists to show behind a click nobody knew to make.
+   */
+  const defaultAttemptId = useMemo(() => {
+    if (!run?.attempts.length) return null;
+    const withFindings = run.attempts.find((a) => a.findings.length);
+    return (withFindings ?? run.attempts[run.attempts.length - 1]!).id;
+  }, [run?.id, run?.attempts.length]);
+
+  // Follow the run: re-default whenever the run changes, or when a new attempt
+  // arrives mid-flight and the operator has not pinned one themselves.
+  useEffect(() => setSelectedAttempt(defaultAttemptId), [defaultAttemptId]);
 
   if (!run) {
     return (

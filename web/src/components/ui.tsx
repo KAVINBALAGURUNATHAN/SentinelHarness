@@ -14,7 +14,7 @@ import type { RunStatus, Severity } from '../types';
 
 export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral';
 
-const TONE_FG: Record<Tone, string> = {
+export const TONE_FG: Record<Tone, string> = {
   ok: 'text-ok',
   warn: 'text-warn',
   danger: 'text-danger',
