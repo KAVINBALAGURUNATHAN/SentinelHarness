@@ -6,6 +6,7 @@ import type {
   Intervention,
   Run,
   Scenario,
+  ReviewDecision,
   Stats,
   ToolInfo,
 } from './types';
@@ -125,7 +126,7 @@ export function useHarness() {
 
   /** Human resolves a held run: confirm the violation, or clear it. */
   const review = useCallback(
-    async (id: string, decision: 'confirm' | 'override', note?: string) => {
+    async (id: string, decision: ReviewDecision, note?: string) => {
       setError(null);
       try {
         const updated = await api.review(id, decision, note);

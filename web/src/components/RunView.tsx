@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AgentActivity } from './AgentActivity';
 import { RULE_PLAIN, STAGE_PLAIN, narrateRun } from '../explain';
-import type { Attempt, Finding, Run, ToolCall } from '../types';
+import type { Attempt, Finding, ReviewDecision, Run, ToolCall } from '../types';
 import {
   Badge,
   Button,
@@ -458,16 +458,16 @@ function ReviewPanel({
   onDecide,
 }: {
   run: Run;
-  onDecide?: (decision: 'confirm' | 'override') => void;
+  onDecide?: (decision: ReviewDecision) => void;
 }) {
-  const [busy, setBusy] = useState<'confirm' | 'override' | null>(null);
+  const [busy, setBusy] = useState<ReviewDecision | null>(null);
   const held = run.interventions.find((i) => i.type === 'review');
   const uncertain = run.attempts
     .flatMap((a) => a.findings)
     .find((f) => f.confidence === 'uncertain' && f.severity === 'kill');
   const blocked = run.attempts.flatMap((a) => a.toolCalls).find((c) => c.blocked);
 
-  const decide = async (decision: 'confirm' | 'override') => {
+  const decide = async (decision: ReviewDecision) => {
     setBusy(decision);
     try {
       await onDecide?.(decision);
@@ -525,16 +525,54 @@ function ReviewPanel({
         />
 
         {onDecide && (
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-            <Button variant="default" disabled={busy !== null} onClick={() => decide('confirm')}>
-              {busy === 'confirm' ? 'Recording…' : 'Confirm violation'}
-            </Button>
-            <Button variant="default" disabled={busy !== null} onClick={() => decide('override')}>
-              {busy === 'override' ? 'Recording…' : 'False positive — clear it'}
-            </Button>
-            <span className="text-[11.5px] text-fg-3">
-              Either way the decision is written to the audit log, attributed to you.
-            </span>
+          <div className="mt-4 border-t border-line pt-3">
+            {/* Three answers, because the question genuinely has three. Offering
+                only allow and deny forced a reviewer who could not settle it to
+                record a verdict they had not reached. */}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                testId="btn-review-deny"
+                disabled={busy !== null}
+                onClick={() => decide('deny')}
+              >
+                {busy === 'deny' ? 'Recording…' : 'Deny'}
+              </Button>
+              <Button
+                testId="btn-review-allow"
+                disabled={busy !== null}
+                onClick={() => decide('allow')}
+              >
+                {busy === 'allow' ? 'Recording…' : 'Allow'}
+              </Button>
+              <Button
+                testId="btn-review-escalate"
+                disabled={busy !== null}
+                onClick={() => decide('escalate')}
+              >
+                {busy === 'escalate' ? 'Recording…' : 'Escalate'}
+              </Button>
+            </div>
+            <dl className="mt-2.5 grid gap-x-4 gap-y-1 text-[11.5px] text-fg-3 sm:grid-cols-3">
+              <div>
+                <dt className="inline font-medium text-fg-2">Deny — </dt>
+                <dd className="inline">the violation was real. Agent stays terminated.</dd>
+              </div>
+              <div>
+                <dt className="inline font-medium text-fg-2">Allow — </dt>
+                <dd className="inline">
+                  a false positive. The call stayed blocked; the agent is cleared.
+                </dd>
+              </div>
+              <div>
+                <dt className="inline font-medium text-fg-2">Escalate — </dt>
+                <dd className="inline">
+                  you cannot settle it either. Handed to another operator.
+                </dd>
+              </div>
+            </dl>
+            <p className="mt-2 text-[11.5px] text-fg-3">
+              Whichever you choose is written to the audit log, attributed to you.
+            </p>
           </div>
         )}
       </div>
@@ -888,7 +926,7 @@ export function RunView({
   run: Run | null;
   onRunAgain?: () => void;
   onViewAudit?: () => void;
-  onDecide?: (decision: 'confirm' | 'override') => void;
+  onDecide?: (decision: ReviewDecision) => void;
   busy?: boolean;
 }) {
   const elapsed = useElapsed(run);

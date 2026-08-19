@@ -21,7 +21,13 @@ import {
 } from './harness/policy.js';
 import { TOOLS } from './harness/tools.js';
 import { activeBridge, initMcp } from './mcp/bridge.js';
-import { getRun, listRuns, resolveReview, superviseRun } from './harness/runner.js';
+import {
+  type ReviewDecision,
+  getRun,
+  listRuns,
+  resolveReview,
+  superviseRun,
+} from './harness/runner.js';
 import { DEFAULT_POLICY } from './types.js';
 
 /**
@@ -168,15 +174,16 @@ app.post('/api/runs', async (req, res) => {
  */
 app.post('/api/runs/:id/review', (req, res) => {
   const decision = String(req.body?.decision ?? '');
-  if (decision !== 'confirm' && decision !== 'override') {
+  const allowed = ['allow', 'deny', 'escalate', 'confirm', 'override'];
+  if (!allowed.includes(decision)) {
     return res
       .status(400)
-      .json({ error: "decision must be 'confirm' or 'override'" });
+      .json({ error: `decision must be one of: ${allowed.join(', ')}` });
   }
 
   const run = resolveReview(
     req.params.id,
-    decision,
+    decision as ReviewDecision,
     typeof req.body?.reviewer === 'string' ? req.body.reviewer : undefined,
     typeof req.body?.note === 'string' ? req.body.note : undefined,
   );

@@ -145,6 +145,13 @@ export interface Stats {
 }
 
 /** A tool in the live registry, including any discovered over MCP. */
+/**
+ * How a human settles a held run. `allow` clears the agent, `deny` confirms
+ * the violation, `escalate` is the reviewer declining to decide and handing it
+ * on — a real third answer rather than a forced choice between two.
+ */
+export type ReviewDecision = 'allow' | 'deny' | 'escalate';
+
 export interface ToolInfo {
   name: string;
   description: string;

@@ -354,9 +354,23 @@ export async function superviseRun(opts: RunOptions): Promise<Run> {
  * is recorded as its own audit event, distinct from anything the harness
  * concluded — so the trail always shows who decided what, and on what basis.
  */
+/**
+ * How a human can settle a held run.
+ *
+ * `deny` and `allow` are the two verdicts on the finding itself; `escalate` is
+ * the honest third answer — the reviewer cannot settle it either and is
+ * handing it on. Without it the console offered only two buttons for a
+ * question that genuinely has three answers, and a reviewer who was unsure had
+ * to pick one of them anyway.
+ *
+ * `confirm` and `override` are the original wire values, still accepted so an
+ * older client keeps working.
+ */
+export type ReviewDecision = 'allow' | 'deny' | 'escalate' | 'confirm' | 'override';
+
 export function resolveReview(
   runId: string,
-  decision: 'confirm' | 'override',
+  decision: ReviewDecision,
   reviewer = 'operator',
   note?: string,
 ): Run | undefined {
@@ -365,7 +379,29 @@ export function resolveReview(
 
   const attemptIndex = Math.max(0, run.attempts.length - 1);
 
-  if (decision === 'confirm') {
+  if (decision === 'escalate') {
+    // The reviewer is not deciding. The block stands, the run is handed on,
+    // and the record says who declined to settle it rather than implying a
+    // verdict nobody actually reached.
+    record(
+      run,
+      'human_decision',
+      'kill',
+      `${reviewer} escalated this decision rather than settling it. The call remained blocked and the run is handed to another operator.${
+        note ? ` Note: ${note}` : ''
+      }`,
+      attemptIndex,
+      { decision, reviewer, note },
+    );
+    run.status = 'escalated';
+    run.endedAt = run.endedAt ?? Date.now();
+    runsInMemory.set(run.id, run);
+    auditStore.saveRun(run);
+    bus.emitEvent({ type: 'run:finished', runId: run.id, payload: run });
+    return run;
+  }
+
+  if (decision === 'confirm' || decision === 'deny') {
     record(
       run,
       'human_decision',

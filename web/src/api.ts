@@ -1,4 +1,5 @@
 import type {
+  ReviewDecision,
   Health,
   Intervention,
   PolicyValues,
@@ -44,7 +45,7 @@ export const api = {
       method: 'POST',
     }),
   /** Resolve a run the harness declined to decide. */
-  review: (id: string, decision: 'confirm' | 'override', note?: string) =>
+  review: (id: string, decision: ReviewDecision, note?: string) =>
     json<Run>(`/api/runs/${id}/review`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
