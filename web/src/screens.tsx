@@ -49,6 +49,9 @@ import { useUrlState } from './useUrlState';
 
 const DECISION_TONE = { allow: 'ok', block: 'danger' } as const;
 
+/** Run outcomes meaning the harness stopped or paused the agent. */
+const STOPPED_RUN: string[] = ['killed', 'escalated', 'review'];
+
 const BLOCK_REASON: Record<string, string> = {
   disallowed_tool: 'Outside the run policy allowlist',
   unknown_tool: 'No such tool in the registry',
@@ -202,10 +205,23 @@ function ToolCallDetail({ call }: { call: FlatToolCall }) {
     >
       <DetailPanel
         items={[
-          { label: 'Run', value: <span className="mono">{shortId(call.runId)}</span> },
+          {
+            label: 'Run',
+            value: (
+              <span className="flex flex-wrap items-center gap-x-2">
+                <span className="mono">{shortId(call.runId)}</span>
+                <StatusIndicator status={call.runStatus} />
+              </span>
+            ),
+          },
           { label: 'Scenario', value: <span className="mono">{call.scenario}</span> },
           { label: 'Agent', value: call.agentName },
-          { label: 'Attempt', value: String(call.attemptIndex + 1) },
+          {
+            label: 'Call',
+            value: `${call.positionInRun} of ${call.callsInRun} in this run · attempt ${
+              call.attemptIndex + 1
+            }`,
+          },
           {
             label: 'Duration',
             value: call.call.durationMs != null ? ms(call.call.durationMs) : '—',
@@ -220,6 +236,18 @@ function ToolCallDetail({ call }: { call: FlatToolCall }) {
             : []),
         ]}
       />
+
+      {/* An allowed call inside a run that was stopped is the most confusing
+          thing this screen can show — scenario `sim_disallowed` beside ALLOW
+          and five green ticks. Say it outright rather than leaving the reader
+          to reconcile the two. */}
+      {call.decision === 'allow' && STOPPED_RUN.includes(call.runStatus) && (
+        <p className="mt-2.5 rounded-sm border-l-2 border-l-warn/70 bg-warn-dim px-3 py-2 text-[12px] leading-relaxed text-fg-2">
+          This call was permitted — every gate ran and passed. The run was{' '}
+          {call.runStatus === 'review' ? 'held for review' : call.runStatus} because of a{' '}
+          <strong className="font-medium text-fg">different call</strong> in the same run.
+        </p>
+      )}
 
       <div className="mt-3 flex gap-1 border-b border-line">
         {(['input', 'output', 'checks'] as const).map((t) => (

@@ -51,6 +51,17 @@ export interface FlatToolCall {
   decision: Decision;
   /** The rule that refused it, when it was refused. */
   blockedKind?: ToolCall['blockedKind'];
+  /**
+   * How the run this call belongs to ended, and where the call sits in it.
+   *
+   * Without these, an allowed call from a run that was later killed reads as a
+   * contradiction: scenario `sim_disallowed` beside ALLOW and five green
+   * ticks. The agent's first call is usually legitimate — it is the second one
+   * that gets refused — and the panel has to make that legible.
+   */
+  runStatus: RunStatus;
+  positionInRun: number;
+  callsInRun: number;
 }
 
 /**
@@ -61,8 +72,11 @@ export interface FlatToolCall {
 export function flattenToolCalls(runs: Run[]): FlatToolCall[] {
   const out: FlatToolCall[] = [];
   for (const run of runs) {
+    const total = run.attempts.reduce((n, a) => n + a.toolCalls.length, 0);
+    let seen = 0;
     for (const attempt of run.attempts) {
       attempt.toolCalls.forEach((call, i) => {
+        seen++;
         out.push({
           key: `${attempt.id}:${i}`,
           runId: run.id,
@@ -74,6 +88,9 @@ export function flattenToolCalls(runs: Run[]): FlatToolCall[] {
           call,
           decision: call.blocked ? 'block' : 'allow',
           blockedKind: call.blockedKind,
+          runStatus: run.status,
+          positionInRun: seen,
+          callsInRun: total,
         });
       });
     }
