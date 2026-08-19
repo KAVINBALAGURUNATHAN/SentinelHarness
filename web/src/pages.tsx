@@ -1023,3 +1023,14 @@ export function PolicyPage({ h }: { h: Harness }) {
   );
 }
 
+
+/* Console screens built on the derivation layer live in ./screens. Re-exported
+   here so the shell keeps a single import surface. */
+export {
+  AgentsPage,
+  IncidentsPage,
+  ObservabilityPage,
+  ServersPage,
+  TestsPage,
+  ToolCallsPage,
+} from './screens';

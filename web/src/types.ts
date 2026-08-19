@@ -144,6 +144,15 @@ export interface Stats {
   byStatus: Record<string, number>;
 }
 
+/** A tool in the live registry, including any discovered over MCP. */
+export interface ToolInfo {
+  name: string;
+  description: string;
+  dangerous: boolean;
+  dangerousReason?: 'declared' | 'inferred';
+  source: 'local' | 'mcp';
+}
+
 export interface PolicyValues {
   timeoutMs: number;
   maxRetries: number;

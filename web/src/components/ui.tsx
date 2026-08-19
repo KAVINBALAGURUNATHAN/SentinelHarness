@@ -291,6 +291,7 @@ export function DataTable<T>({
   onToggle,
   renderExpanded,
   empty,
+  minWidth = 'min-w-[520px]',
 }: {
   columns: Column<T>[];
   rows: T[];
@@ -302,6 +303,12 @@ export function DataTable<T>({
   onToggle?: (key: string) => void;
   renderExpanded?: (row: T) => ReactNode;
   empty?: ReactNode;
+  /**
+   * Horizontal floor before the table scrolls inside its container. The default
+   * suits a full-width table; a narrow split pane must lower it or its last
+   * column is clipped rather than merely tight.
+   */
+  minWidth?: string;
 }) {
   if (!rows.length && empty) return <>{empty}</>;
 
@@ -309,7 +316,7 @@ export function DataTable<T>({
 
   return (
     <div className="w-full overflow-x-auto">
-      <table className="w-full min-w-[520px] border-collapse text-[12.5px]">
+      <table className={`w-full ${minWidth} border-collapse text-[12.5px]`}>
         <thead>
           <tr className="border-b border-line">
             {columns.map((c) => (
@@ -428,4 +435,62 @@ export function clockTime(ts: number) {
 
 export function shortId(id: string) {
   return id.slice(0, 8);
+}
+
+/* -------------------------------------------------------- compact metrics --- */
+
+export interface CompactMetric {
+  label: string;
+  /** Null renders an em-dash: the number is genuinely unavailable, not zero. */
+  value: number | string | null;
+  tone?: Tone;
+  hint?: string;
+}
+
+/**
+ * A hairline-separated metrics bar.
+ *
+ * Deliberately not the four-up card grid: six numbers as six bordered cards is
+ * the most template-looking element a console can open with, and it wastes the
+ * vertical space the live stream below it needs. One grid, one hairline, no
+ * per-cell chrome.
+ */
+export function CompactMetrics({ items }: { items: CompactMetric[] }) {
+  // Track count follows the item count. A fixed six-column grid left two dead
+  // cells whenever a screen had four metrics — the empty space the design
+  // brief specifically calls out.
+  const cols =
+    {
+      2: 'lg:grid-cols-2',
+      3: 'lg:grid-cols-3',
+      4: 'lg:grid-cols-4',
+      5: 'lg:grid-cols-5',
+      6: 'lg:grid-cols-6',
+    }[Math.min(6, Math.max(2, items.length))] ?? 'lg:grid-cols-4';
+  return (
+    <div
+      className={`grid grid-cols-2 gap-px overflow-hidden rounded-md border border-line bg-line sm:grid-cols-3 ${cols}`}
+    >
+      {items.map((m) => (
+        <div key={m.label} className="bg-panel px-3 py-2.5">
+          <div className="flex items-center gap-1.5">
+            {m.tone && <Dot tone={m.tone} />}
+            <span className="truncate text-[11px] font-medium text-fg-3">{m.label}</span>
+          </div>
+          <div
+            className={`tnum mt-1 text-[19px] font-semibold leading-none tracking-tight ${
+              m.tone ? TONE_FG[m.tone] : 'text-fg'
+            }`}
+          >
+            {m.value ?? <span className="text-fg-3">—</span>}
+          </div>
+          {m.hint && (
+            <p className="mt-1 truncate text-[10.5px] text-fg-3" title={m.hint}>
+              {m.hint}
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
+  );
 }

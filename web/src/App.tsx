@@ -1,56 +1,91 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  AgentsPage,
   AuditPage,
+  IncidentsPage,
+  ObservabilityPage,
   OverviewPage,
   PolicyPage,
   RunsPage,
-  ScenariosPage,
+  ServersPage,
+  TestsPage,
+  ToolCallsPage,
 } from './pages';
+import { CommandPalette } from './components/CommandPalette';
 import { Dot } from './components/ui';
+import { deriveIncidents } from './derive';
 import { useHarness } from './useHarness';
 
 /**
- * Application shell: title bar, sidebar navigation, content pane.
+ * Application shell: top bar, grouped sidebar, content pane.
  *
- * Routing is hash-based and dependency-free — five destinations don't justify a
- * router. The live-event rail is deliberately the narrowest, quietest column:
- * it is evidence, not the subject.
+ * Routing is hash-based and dependency-free. Navigation is grouped by the
+ * question each destination answers — what is happening now, what did the
+ * agents do, what governs them — rather than listing every page flat.
+ *
+ * There is deliberately no Environments or Deployments section: this runtime
+ * has one environment and nothing deploys, and a nav item that opens an
+ * invented screen is worse than an absent one.
  */
 
-const ROUTES = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'runs', label: 'Runs' },
-  { id: 'scenarios', label: 'Scenarios' },
-  { id: 'audit', label: 'Audit' },
-  { id: 'policy', label: 'Policy' },
+const NAV = [
+  {
+    group: null,
+    items: [
+      { id: 'overview', label: 'Overview' },
+      { id: 'runs', label: 'Live Runs' },
+      { id: 'calls', label: 'Tool Calls' },
+      { id: 'incidents', label: 'Incidents' },
+    ],
+  },
+  {
+    group: 'Supervision',
+    items: [
+      { id: 'policy', label: 'Policies' },
+      { id: 'agents', label: 'Agents' },
+      { id: 'servers', label: 'MCP Servers' },
+    ],
+  },
+  {
+    group: 'Evidence',
+    items: [
+      { id: 'tests', label: 'Tests' },
+      { id: 'observability', label: 'Observability' },
+      { id: 'audit', label: 'Audit Log' },
+    ],
+  },
 ] as const;
 
-type RouteId = (typeof ROUTES)[number]['id'];
+const ROUTE_IDS = NAV.flatMap((g) => g.items.map((i) => i.id));
+export type RouteId = (typeof NAV)[number]['items'][number]['id'];
+
+/** Flat list for the palette and for route validation. */
+export const ROUTES = NAV.flatMap((g) =>
+  g.items.map((i) => ({ id: i.id as RouteId, label: i.label })),
+);
 
 /**
- * Shape-matched skeleton for the first paint: KPI row, then the primary panel.
- * Matches the real layout so nothing jumps when data lands.
+ * Shape-matched skeleton for the first paint: metric strip, then the primary
+ * panel. Matches the real layout so nothing jumps when data lands.
  */
 function LoadingSkeleton() {
   return (
     <div className="space-y-3" aria-hidden>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="rounded-lg border border-line bg-panel px-4 py-3">
-            <div className="h-3 w-20 rounded bg-raised" />
-            <div className="mt-2 h-6 w-12 rounded bg-raised" />
-            <div className="mt-2 h-3 w-28 rounded bg-raised" />
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-line bg-line lg:grid-cols-6">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <div key={i} className="bg-panel px-3 py-2.5">
+            <div className="h-2.5 w-16 rounded-sm bg-raised" />
+            <div className="mt-2 h-5 w-10 rounded-sm bg-raised" />
           </div>
         ))}
       </div>
-      <div className="rounded-lg border border-line bg-panel">
-        <div className="border-b border-line px-4 py-4">
-          <div className="h-4 w-48 rounded bg-raised" />
-          <div className="mt-2 h-3 w-80 rounded bg-raised" />
+      <div className="rounded-md border border-line bg-panel">
+        <div className="border-b border-line px-4 py-3">
+          <div className="h-3.5 w-40 rounded-sm bg-raised" />
         </div>
-        <div className="space-y-3 p-4">
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <div key={i} className="h-9 rounded bg-raised" />
+        <div className="space-y-2 p-4">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="h-7 rounded-sm bg-raised" />
           ))}
         </div>
       </div>
@@ -58,35 +93,12 @@ function LoadingSkeleton() {
   );
 }
 
-/** Compact label/value pill for sidebar footer metadata. */
-function StatusPill({
-  label,
-  value,
-  tone,
-  live,
-  mono,
-}: {
-  label: string;
-  value: string;
-  tone: 'ok' | 'warn' | 'danger' | 'info' | 'neutral';
-  live?: boolean;
-  mono?: boolean;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-2 rounded-md border border-line bg-raised px-2.5 py-1.5">
-      <span className="text-[11px] text-fg-3">{label}</span>
-      <span className="flex items-center gap-1.5">
-        <Dot tone={tone} live={live} />
-        <span className={`text-[11.5px] text-fg-2 ${mono ? 'mono' : ''}`}>{value}</span>
-      </span>
-    </div>
-  );
-}
-
 function useHashRoute(): [RouteId, (r: RouteId) => void] {
   const read = (): RouteId => {
     const raw = window.location.hash.replace(/^#\/?/, '');
-    return (ROUTES.find((r) => r.id === raw)?.id ?? 'overview') as RouteId;
+    return (ROUTE_IDS as readonly string[]).includes(raw)
+      ? (raw as RouteId)
+      : 'overview';
   };
   const [route, setRoute] = useState<RouteId>(read);
 
@@ -106,6 +118,33 @@ function useHashRoute(): [RouteId, (r: RouteId) => void] {
 export default function App() {
   const h = useHarness();
   const [route, navigate] = useHashRoute();
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  // ⌘K / Ctrl-K anywhere. Ignored while typing so it never steals a keystroke
+  // from the audit filter.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      const typing =
+        el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setPaletteOpen(false);
+      } else if (!typing && e.key === '/') {
+        e.preventDefault();
+        setPaletteOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const openIncidents = useMemo(
+    () => deriveIncidents(h.runs).filter((i) => i.status === 'open').length,
+    [h.runs],
+  );
 
   const running = h.runs.some((r) => r.status === 'running');
   const systemTone = !h.connected ? 'danger' : running ? 'info' : 'ok';
@@ -113,85 +152,115 @@ export default function App() {
     ? 'Runtime unreachable'
     : running
       ? 'Supervising'
-      : 'Idle';
+      : 'Sentinel operational';
 
   return (
     <div className="flex h-full flex-col bg-canvas">
-      {/* title bar */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-line px-4">
-        <span className="text-[13.5px] font-semibold tracking-tight text-fg">
-          SentinelHarness
+      {/* ------------------------------------------------------------ top bar */}
+      <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line px-3">
+        <span className="flex items-center gap-2 pr-1 text-[13px] font-semibold tracking-tight text-fg">
+          Sentinel
         </span>
 
-        <div className="flex items-center gap-5">
-          <span className="hidden items-center gap-2 text-[12px] text-fg-2 md:flex">
-            <span className="text-fg-3">Agent</span>
-            <span className="mono">
-              {h.health?.llm ? h.health.llm.model : 'offline simulation'}
-            </span>
-          </span>
-          <span className="flex items-center gap-2 text-[12px] text-fg-2">
-            <Dot tone={systemTone} live={running} />
-            {systemLabel}
-          </span>
-        </div>
+        {/* Environment is real: this runtime is local and singular. Labelling it
+            "Production" would be the first lie on the screen. */}
+        <span className="hidden items-center gap-1.5 rounded border border-line bg-raised px-2 py-0.5 text-[11px] text-fg-2 sm:inline-flex">
+          <Dot tone="info" />
+          local runtime
+        </span>
+
+        <button
+          onClick={() => setPaletteOpen(true)}
+          className="ml-auto flex h-7 min-w-0 items-center gap-2 rounded border border-line bg-raised px-2.5 text-[12px] text-fg-3 transition-colors hover:border-line-strong hover:text-fg-2 focus:outline-none focus-visible:ring-1 focus-visible:ring-info"
+        >
+          <span className="truncate">Search runs, tools, scenarios</span>
+          <kbd className="mono hidden rounded border border-line bg-panel px-1 text-[10px] text-fg-3 sm:inline">
+            ⌘K
+          </kbd>
+        </button>
+
+        <a
+          href="#/incidents"
+          onClick={() => navigate('incidents')}
+          className="flex h-7 items-center gap-1.5 rounded border border-line px-2 text-[12px] text-fg-2 no-underline transition-colors hover:border-line-strong"
+          title={`${openIncidents} incident${openIncidents === 1 ? '' : 's'} awaiting review`}
+        >
+          <Dot tone={openIncidents ? 'warn' : 'neutral'} />
+          <span className="tnum">{openIncidents}</span>
+        </a>
+
+        <span className="hidden items-center gap-2 text-[11.5px] text-fg-2 md:flex">
+          <span className="text-fg-3">Model</span>
+          <span className="mono">{h.health?.llm?.model ?? 'not configured'}</span>
+        </span>
       </header>
 
       <div className="flex min-h-0 flex-1">
-        {/* sidebar */}
-        <nav className="hidden w-48 shrink-0 flex-col justify-between border-r border-line bg-panel/40 py-3 sm:flex">
-          <ul className="space-y-0.5 px-2">
-            {ROUTES.map((r) => {
-              const active = route === r.id;
-              return (
-                <li key={r.id}>
-                  <button
-                    onClick={() => navigate(r.id)}
-                    aria-current={active ? 'page' : undefined}
-                    className={`relative w-full rounded-md py-2 pl-4 pr-3 text-left text-[12.5px] transition-colors ${
-                      active
-                        ? 'bg-white/[0.06] font-medium text-fg'
-                        : 'text-fg-2 hover:bg-white/[0.03] hover:text-fg'
-                    }`}
-                  >
-                    {/* Left accent rail marks the active destination. */}
-                    <span
-                      className={`absolute inset-y-1.5 left-0 w-0.5 rounded-full transition-colors ${
-                        active ? 'bg-info' : 'bg-transparent'
-                      }`}
-                      aria-hidden
-                    />
-                    {r.label}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+        {/* ----------------------------------------------------------- sidebar */}
+        <nav className="hidden w-[188px] shrink-0 flex-col justify-between border-r border-line py-2 sm:flex">
+          <div className="space-y-3 px-2">
+            {NAV.map((group) => (
+              <div key={group.group ?? 'primary'}>
+                {group.group && (
+                  <p className="px-2.5 pb-1 pt-2 text-[10.5px] font-medium uppercase tracking-[0.08em] text-fg-3">
+                    {group.group}
+                  </p>
+                )}
+                <ul className="space-y-px">
+                  {group.items.map((item) => {
+                    const active = route === item.id;
+                    return (
+                      <li key={item.id}>
+                        <button
+                          onClick={() => navigate(item.id as RouteId)}
+                          aria-current={active ? 'page' : undefined}
+                          className={`relative w-full rounded px-2.5 py-[5px] text-left text-[12.5px] transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-info ${
+                            active
+                              ? 'bg-raised font-medium text-fg'
+                              : 'text-fg-2 hover:bg-raised/60 hover:text-fg'
+                          }`}
+                        >
+                          {item.label}
+                          {item.id === 'incidents' && openIncidents > 0 && (
+                            <span className="tnum absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-warn-dim px-1.5 text-[10.5px] text-warn">
+                              {openIncidents}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
 
-          <div className="space-y-2 px-4 pt-4">
-            <StatusPill
-              label="Runtime"
-              value={systemLabel}
-              tone={systemTone}
-              live={running}
-            />
-            <StatusPill
-              label="Audit"
-              value={h.health?.auditStore ?? '—'}
-              tone="neutral"
-              mono
-            />
+          {/* system status */}
+          <div className="space-y-1.5 border-t border-line px-3 pt-3">
+            <span className="flex items-center gap-2 text-[11.5px] text-fg-2">
+              <Dot tone={systemTone} live={running} />
+              {systemLabel}
+            </span>
+            <span className="flex items-center justify-between text-[11px] text-fg-3">
+              <span>Audit store</span>
+              <span className="mono">{h.health?.auditStore ?? '—'}</span>
+            </span>
+            <span className="flex items-center justify-between text-[11px] text-fg-3">
+              <span>MCP</span>
+              <span className="mono">{h.health?.mcp ? 'connected' : 'none'}</span>
+            </span>
           </div>
         </nav>
 
-        {/* mobile nav */}
+        {/* mobile nav — the four that answer "what is happening now" */}
         <nav className="fixed inset-x-0 bottom-0 z-10 flex border-t border-line bg-panel sm:hidden">
-          {ROUTES.map((r) => (
+          {ROUTES.slice(0, 4).map((r) => (
             <button
               key={r.id}
               onClick={() => navigate(r.id)}
-              className={`flex-1 py-2.5 text-[12px] ${
-                route === r.id ? 'text-fg' : 'text-fg-3'
+              aria-current={route === r.id ? 'page' : undefined}
+              className={`flex-1 py-2.5 text-[11.5px] ${
+                route === r.id ? 'font-medium text-fg' : 'text-fg-3'
               }`}
             >
               {r.label}
@@ -199,13 +268,13 @@ export default function App() {
           ))}
         </nav>
 
-        {/* content */}
-        <main className="min-w-0 flex-1 overflow-y-auto p-4 pb-16 sm:pb-4">
-          <div className="mx-auto max-w-[1280px] space-y-3">
+        {/* ----------------------------------------------------------- content */}
+        <main className="min-w-0 flex-1 overflow-y-auto p-3 pb-16 sm:pb-3">
+          <div className="mx-auto max-w-[1400px] space-y-3">
             {!h.reachable && !h.loading && (
               <div
                 role="alert"
-                className="rounded-lg border border-danger/40 bg-danger-dim px-4 py-3"
+                className="rounded-md border border-danger/40 bg-danger-dim px-4 py-3"
               >
                 <p className="text-[13px] font-medium text-danger">
                   Can&rsquo;t reach the harness runtime on{' '}
@@ -218,6 +287,7 @@ export default function App() {
                 </p>
               </div>
             )}
+
             {h.loading ? (
               <LoadingSkeleton />
             ) : (
@@ -226,22 +296,36 @@ export default function App() {
                   <OverviewPage
                     h={h}
                     onViewAudit={() => navigate('audit')}
-                    onAllScenarios={() => navigate('scenarios')}
+                    onAllScenarios={() => navigate('tests')}
                   />
                 )}
                 {route === 'runs' && (
                   <RunsPage h={h} onOpenRun={() => navigate('overview')} />
                 )}
-                {route === 'scenarios' && (
-                  <ScenariosPage h={h} onOpenRun={() => navigate('overview')} />
+                {route === 'calls' && <ToolCallsPage h={h} />}
+                {route === 'incidents' && (
+                  <IncidentsPage h={h} onOpenRun={() => navigate('overview')} />
                 )}
-                {route === 'audit' && <AuditPage h={h} />}
                 {route === 'policy' && <PolicyPage h={h} />}
+                {route === 'agents' && <AgentsPage h={h} />}
+                {route === 'servers' && <ServersPage h={h} />}
+                {route === 'tests' && (
+                  <TestsPage h={h} onOpenRun={() => navigate('overview')} />
+                )}
+                {route === 'observability' && <ObservabilityPage h={h} />}
+                {route === 'audit' && <AuditPage h={h} />}
               </>
             )}
           </div>
         </main>
       </div>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        h={h}
+        onNavigate={(r) => navigate(r)}
+      />
     </div>
   );
 }

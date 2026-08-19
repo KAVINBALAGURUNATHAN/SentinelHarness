@@ -6,6 +6,7 @@ import type {
   Run,
   Scenario,
   Stats,
+  ToolInfo,
 } from './types';
 
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
@@ -22,6 +23,7 @@ export const api = {
   scenarios: () => json<Scenario[]>('/api/scenarios'),
   runs: () => json<Run[]>('/api/runs'),
   stats: () => json<Stats>('/api/stats'),
+  tools: () => json<ToolInfo[]>('/api/tools'),
   run: (id: string) => json<Run>(`/api/runs/${id}`),
   // The console filters client-side, so it needs the whole window it claims to
   // be searching — loading 200 while the store holds thousands made a filter

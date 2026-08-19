@@ -7,6 +7,7 @@ import type {
   Run,
   Scenario,
   Stats,
+  ToolInfo,
 } from './types';
 
 /**
@@ -22,6 +23,7 @@ export function useHarness() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [audit, setAudit] = useState<Intervention[]>([]);
   const [totals, setTotals] = useState<Stats | null>(null);
+  const [tools, setTools] = useState<ToolInfo[]>([]);
   const [feed, setFeed] = useState<HarnessEvent[]>([]);
   const [connected, setConnected] = useState(false);
   const [starting, setStarting] = useState<string | null>(null);
@@ -51,6 +53,7 @@ export function useHarness() {
     api.runs().then(setRuns).catch(() => setRuns([]));
     api.audit().then(setAudit).catch(() => setAudit([]));
     api.stats().then(setTotals).catch(() => setTotals(null));
+    api.tools().then(setTools).catch(() => setTools([]));
     return () => {
       done = true;
     };
@@ -167,6 +170,7 @@ export function useHarness() {
   return {
     health,
     scenarios,
+    tools,
     runs,
     audit,
     feed,
