@@ -910,6 +910,20 @@ export function RunView({
   // arrives mid-flight and the operator has not pinned one themselves.
   useEffect(() => setSelectedAttempt(defaultAttemptId), [defaultAttemptId]);
 
+  /**
+   * Resolve the selection against the run currently being rendered.
+   *
+   * `selectedAttempt` is state, so on the render where a new run arrives it
+   * still holds an id belonging to the previous one. Looking that up returned
+   * undefined, and the non-null assertion downstream turned it into a crash
+   * that unmounted the whole run view — clicking Run appeared to kill the
+   * page. Falling back to the default keeps the panel populated through the
+   * swap, and the effect above catches up on the next tick.
+   */
+  const shownAttempt =
+    run?.attempts.find((a) => a.id === selectedAttempt) ??
+    run?.attempts.find((a) => a.id === defaultAttemptId);
+
   if (!run) {
     return (
       <Section title="Current run">
@@ -944,20 +958,16 @@ export function RunView({
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-stretch">
         <AttemptsTable
           run={run}
-          selectedId={selectedAttempt}
-          onSelect={(id) => setSelectedAttempt(id === selectedAttempt ? null : id)}
+          selectedId={shownAttempt?.id ?? null}
+          onSelect={(id) => setSelectedAttempt(id === shownAttempt?.id ? null : id)}
         />
         <Section
           title={
-            selectedAttempt
-              ? `Attempt ${(run.attempts.find((a) => a.id === selectedAttempt)?.index ?? 0) + 1} detail`
-              : 'Attempt detail'
+            shownAttempt ? `Attempt ${shownAttempt.index + 1} detail` : 'Attempt detail'
           }
         >
-          {selectedAttempt ? (
-            <AttemptDetail
-              attempt={run.attempts.find((a) => a.id === selectedAttempt)!}
-            />
+          {shownAttempt ? (
+            <AttemptDetail attempt={shownAttempt} />
           ) : (
             <EmptyState
               title="No attempt selected"
