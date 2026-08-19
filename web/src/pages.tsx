@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
+import { ControlRoom } from './controlroom';
 import { RunView } from './components/RunView';
 import { CountUp } from './components/reactbits/CountUp';
 import { SpotlightCard } from './components/reactbits/SpotlightCard';
@@ -278,8 +279,10 @@ export function OverviewPage({
 
   return (
     <div className="space-y-3">
-      <Premise />
-      <KpiRow h={h} />
+      {/* Control room first: execution graph, telemetry, live stream. The
+          scenario runner sits under it so the page opens on what the system
+          is doing rather than on a row of buttons. */}
+      <ControlRoom h={h} onAllRuns={onAllScenarios} />
       <QuickDemo h={h} onStarted={scrollToRun} onAllScenarios={onAllScenarios} />
       <div ref={runRef} className="scroll-mt-4">
         <RunView
