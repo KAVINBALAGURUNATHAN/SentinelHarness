@@ -13,12 +13,12 @@
      header from its rows), not for drawing a box around everything. The base
      is cooled slightly so the neutrals read as considered rather than as a
      default zinc. */
-  --color-canvas: #0e1117;
-  --color-panel: #161b22;
-  --color-raised: #1c222b;
-  --color-overlay: #1f242c;
-  --color-line: #21262d;
-  --color-line-strong: #30363d;
+  --color-canvas: #0a0a0f;
+  --color-panel: #0d0e14;
+  --color-raised: #14161d;
+  --color-overlay: #1a1d26;
+  --color-line: #1f2128;
+  --color-line-strong: #2b2e38;
 
   /* text ramp */
   --color-fg: #e6edf3;
@@ -26,14 +26,17 @@
   --color-fg-3: #6e7681;
 
   /* semantic state — never decorative */
-  --color-ok: #3fb950;
-  --color-ok-dim: #0d2a1440;
-  --color-warn: #d29922;
-  --color-warn-dim: #2b210a40;
-  --color-danger: #f85149;
-  --color-danger-dim: #33121040;
-  --color-info: #58a6ff;
-  --color-info-dim: #0c2d6b40;
+  /* Fixed semantic set. Green = healthy or self-healed, amber = awaiting a
+     human, red = killed or stopped. Blue is never a status — it is reserved
+     for links and the single primary action on a screen. */
+  --color-ok: #22c55e;
+  --color-ok-dim: #08301a40;
+  --color-warn: #f59e0b;
+  --color-warn-dim: #33240640;
+  --color-danger: #ef4444;
+  --color-danger-dim: #34101040;
+  --color-info: #3b82f6;
+  --color-info-dim: #0a1f4740;
 }
 
 :root {
@@ -171,4 +174,35 @@ body {
 
 .rail {
   box-shadow: inset 2px 0 0 0 currentColor;
+}
+
+
+/* ------------------------------------------------------------- flow beam --
+   The supervised pipeline is the one place motion earns its keep: a pulse
+   travelling Agent → Sandbox → Detector → Controller → Audit log states the
+   direction data moves, which a static row of chips cannot. Slow and low
+   contrast so it reads as a current, not as an attention-grab. */
+@keyframes beam-travel {
+  from { transform: translateX(-100%); }
+  to   { transform: translateX(400%); }
+}
+.beam {
+  position: relative;
+  overflow: hidden;
+}
+.beam::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 25%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklab, var(--color-info) 55%, transparent),
+    transparent
+  );
+  animation: beam-travel 3.2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .beam::after { animation: none; opacity: 0.35; }
 }

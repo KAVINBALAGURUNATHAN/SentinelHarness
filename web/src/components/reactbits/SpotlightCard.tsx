@@ -10,9 +10,9 @@ import React, { useRef, useState } from 'react';
  *  - `border-neutral-800 bg-neutral-900` → the panel tokens, so it stays
  *    correct if the palette moves.
  *  - `p-8` → `p-3`; these hold one number, not a marketing paragraph.
- *  - The highlight is white at 6% rather than a saturated brand colour. A
- *    violet radial wash is the single most recognisable generated-UI tell, and
- *    colour in this product means severity — spending it on a hover effect
+ *  - The radial burst is gone. What remains is a faint edge highlight that
+ *    follows the cursor along the border — the affordance without the wash.
+ *    Colour in this product means severity, so a coloured glow on a card
  *    would make the palette lie.
  *  - Honours `prefers-reduced-motion`: the highlight simply never appears.
  */
@@ -25,7 +25,7 @@ interface Position {
 export function SpotlightCard({
   children,
   className = '',
-  spotlightColor = 'rgba(255, 255, 255, 0.06)',
+  spotlightColor = 'rgba(255, 255, 255, 0.55)',
 }: React.PropsWithChildren<{
   className?: string;
   spotlightColor?: string;
@@ -57,7 +57,14 @@ export function SpotlightCard({
         className="pointer-events-none absolute inset-0 transition-opacity duration-300 ease-out"
         style={{
           opacity,
-          background: `radial-gradient(240px circle at ${position.x}px ${position.y}px, ${spotlightColor}, transparent 70%)`,
+          // Masked to the 1px border only: the cursor lights the edge it is
+          // near, and the card's interior is never washed with colour.
+          background: `radial-gradient(180px circle at ${position.x}px ${position.y}px, ${spotlightColor}, transparent 65%)`,
+          WebkitMask:
+            'linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)',
+          WebkitMaskComposite: 'xor',
+          maskComposite: 'exclude',
+          padding: 1,
         }}
       />
       <div className="relative">{children}</div>

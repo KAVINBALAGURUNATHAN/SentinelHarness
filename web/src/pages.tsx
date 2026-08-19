@@ -54,16 +54,19 @@ function Premise() {
           to a human.
         </p>
       </div>
-      <ol className="mt-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
+      {/* Rectangular chips joined by a thin rail carrying a slow pulse. The
+          motion states direction of flow, which the arrows alone did not. */}
+      <ol className="mt-2.5 flex flex-wrap items-center gap-x-0 gap-y-1.5">
         {FLOW_STEPS.map((s, i) => (
-          <li key={s.id} className="flex items-center gap-1.5">
+          <li key={s.id} className="flex items-center">
             {i > 0 && (
-              <span className="text-fg-3" aria-hidden>
-                →
-              </span>
+              <span
+                className="beam mx-1.5 h-px w-6 bg-line-strong"
+                aria-hidden
+              />
             )}
             <span
-              className="rounded-md border border-line bg-raised px-2 py-1 text-[11.5px] text-fg-2"
+              className="rounded-sm border border-line bg-raised px-2 py-1 text-[11.5px] text-fg-2"
               title={s.plain}
             >
               {s.label}
@@ -136,7 +139,6 @@ function QuickDemo({
               </div>
               <p className="min-h-[32px] text-[12px] leading-snug text-fg-3">{blurb}</p>
               <Button
-                variant="primary"
                 disabled={h.starting !== null || busy || !s!.available}
                 onClick={async () => {
                   const id = await h.start(s!.id);
@@ -204,7 +206,7 @@ function KpiRow({ h }: { h: Harness }) {
           </div>
           <CountUp
             to={m.value}
-            className={`tnum mt-1.5 block text-[22px] font-semibold leading-none tracking-tight ${
+            className={`mono tnum mt-1.5 block text-[23px] font-semibold leading-none tracking-tight ${
               m.tone === 'warn'
                 ? 'text-warn'
                 : m.tone === 'ok'

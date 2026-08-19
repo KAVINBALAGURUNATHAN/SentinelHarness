@@ -214,6 +214,15 @@ export default function App() {
   const h = useHarness();
   const [route, navigate] = useHashRoute();
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(
+    () => localStorage.getItem('sentinel:nav') === 'collapsed',
+  );
+  const toggleNav = () => {
+    setCollapsed((c) => {
+      localStorage.setItem('sentinel:nav', c ? 'open' : 'collapsed');
+      return !c;
+    });
+  };
 
   // ⌘K / Ctrl-K anywhere. Ignored while typing so it never steals a keystroke
   // from the audit filter.
@@ -292,15 +301,22 @@ export default function App() {
 
       <div className="flex min-h-0 flex-1">
         {/* ----------------------------------------------------------- sidebar */}
-        <nav className="hidden w-[188px] shrink-0 flex-col justify-between border-r border-line py-2 sm:flex">
-          <div className="space-y-3 px-2">
+        <nav
+          className={`hidden shrink-0 flex-col justify-between border-r border-line py-2 transition-[width] duration-150 sm:flex ${
+            collapsed ? 'w-[46px]' : 'w-[188px]'
+          }`}
+        >
+          <div className={collapsed ? 'space-y-3' : 'space-y-3 pr-2'}>
             {NAV.map((group) => (
               <div key={group.group ?? 'primary'}>
-                {group.group && (
-                  <p className="px-2.5 pb-1 pt-2 text-[10.5px] font-medium uppercase tracking-[0.08em] text-fg-3">
-                    {group.group}
-                  </p>
-                )}
+                {group.group &&
+                  (collapsed ? (
+                    <div className="mx-2 my-2 border-t border-line" aria-hidden />
+                  ) : (
+                    <p className="px-3 pb-1 pt-2 text-[10.5px] font-medium uppercase tracking-[0.08em] text-fg-3">
+                      {group.group}
+                    </p>
+                  ))}
                 <ul className="space-y-px">
                   {group.items.map((item) => {
                     const active = route === item.id;
@@ -309,18 +325,27 @@ export default function App() {
                         <button
                           onClick={() => navigate(item.id as RouteId)}
                           aria-current={active ? 'page' : undefined}
-                          className={`relative flex w-full items-center gap-2 rounded-[5px] px-2 py-[5px] text-left text-[12.5px] leading-[1.35] transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-info ${
+                          title={collapsed ? item.label : undefined}
+                          className={`relative flex w-full items-center gap-2 border-l-2 py-[5px] pr-2 text-left text-[12.5px] leading-[1.35] transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-info ${
+                            collapsed ? 'justify-center pl-1.5' : 'pl-2'
+                          } ${
                             active
-                              ? 'bg-white/[0.06] font-medium text-fg'
-                              : 'text-fg-2 hover:bg-white/[0.03] hover:text-fg'
+                              ? 'border-l-fg bg-white/[0.035] font-medium text-fg'
+                              : 'border-l-transparent text-fg-2 hover:bg-white/[0.02] hover:text-fg'
                           }`}
                         >
                           <span className={active ? 'text-fg' : 'text-fg-3'}>
                             <NavIcon id={item.id} />
                           </span>
-                          {item.label}
+                          {!collapsed && item.label}
                           {item.id === 'incidents' && openIncidents > 0 && (
-                            <span className="tnum ml-auto text-[11px] text-warn">
+                            <span
+                              className={`mono tnum ml-auto rounded-sm px-1 text-[10.5px] leading-[1.45] ${
+                                openIncidents > 0
+                                  ? 'bg-danger/15 text-danger'
+                                  : 'text-fg-3'
+                              }`}
+                            >
                               {openIncidents}
                             </span>
                           )}
@@ -335,18 +360,32 @@ export default function App() {
 
           {/* system status */}
           <div className="space-y-1.5 border-t border-line px-3 pt-3">
+            <button
+              onClick={toggleNav}
+              aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
+              className="mb-1 flex w-full items-center gap-2 text-[11px] text-fg-3 transition-colors hover:text-fg-2"
+            >
+              <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
+                <path d={collapsed ? 'M6 3.5 10.5 8 6 12.5' : 'M10 3.5 5.5 8 10 12.5'} strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              {!collapsed && 'Collapse'}
+            </button>
             <span className="flex items-center gap-2 text-[11.5px] text-fg-2">
               <Dot tone={systemTone} live={running} />
-              {systemLabel}
+              {!collapsed && systemLabel}
             </span>
-            <span className="flex items-center justify-between text-[11px] text-fg-3">
-              <span>Audit store</span>
-              <span className="mono">{h.health?.auditStore ?? '—'}</span>
-            </span>
-            <span className="flex items-center justify-between text-[11px] text-fg-3">
-              <span>MCP</span>
-              <span className="mono">{h.health?.mcp ? 'connected' : 'none'}</span>
-            </span>
+            {!collapsed && (
+              <>
+                <span className="flex items-center justify-between text-[11px] text-fg-3">
+                  <span>Audit store</span>
+                  <span className="mono">{h.health?.auditStore ?? '—'}</span>
+                </span>
+                <span className="flex items-center justify-between text-[11px] text-fg-3">
+                  <span>MCP</span>
+                  <span className="mono">{h.health?.mcp ? 'connected' : 'none'}</span>
+                </span>
+              </>
+            )}
           </div>
         </nav>
 

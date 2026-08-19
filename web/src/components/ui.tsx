@@ -198,16 +198,20 @@ export function Button({
   disabled?: boolean;
   title?: string;
 }) {
+  // Sharp corners, uppercase, no fill. The one exception is `primary`, which
+  // is reserved for the single committing action on a screen — saving policy,
+  // resolving a review — so a filled button always means "this changes state".
   const base =
-    'inline-flex items-center justify-center gap-1.5 rounded-md border font-medium transition-all active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 disabled:active:translate-y-0';
+    'inline-flex items-center justify-center gap-1.5 rounded-sm border font-medium uppercase tracking-[0.04em] transition-colors active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 disabled:active:translate-y-0';
   const variants = {
     default:
-      'border-line-strong bg-raised text-fg-2 hover:border-fg-3/60 hover:bg-overlay hover:text-fg disabled:hover:border-line-strong disabled:hover:bg-raised',
+      'border-line-strong bg-transparent text-fg-2 hover:border-fg-3/70 hover:bg-white/[0.03] hover:text-fg disabled:hover:border-line-strong',
     primary:
-      'border-info/40 bg-info/10 text-info hover:border-info/70 hover:bg-info/18 disabled:hover:bg-info/10',
-    ghost: 'border-transparent text-fg-2 hover:bg-raised hover:text-fg',
+      'border-info bg-info text-white hover:bg-info/85 disabled:hover:bg-info',
+    ghost:
+      'border-transparent text-fg-2 hover:bg-white/[0.03] hover:text-fg',
   };
-  const sizes = { sm: 'h-7 px-2.5 text-[12px]', md: 'h-8 px-3 text-[12.5px]' };
+  const sizes = { sm: 'h-7 px-2.5 text-[11px]', md: 'h-[30px] px-3 text-[11.5px]' };
   return (
     <button
       type="button"
@@ -381,7 +385,9 @@ export function DataTable<T>({
   return (
     <div className="w-full overflow-x-auto">
       <table className={`w-full ${minWidth} border-collapse text-[12.5px]`}>
-        <thead>
+        {/* Sticky so the column meaning survives a long scroll — the audit log
+            runs to well over a thousand rows. */}
+        <thead className="sticky top-0 z-10 bg-panel">
           <tr className="border-b border-line">
             {columns.map((c) => (
               <th
