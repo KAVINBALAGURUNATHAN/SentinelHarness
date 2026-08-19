@@ -80,6 +80,11 @@ app.get('/api/tools', (_req, res) =>
       name: t.name,
       description: t.description,
       dangerous: !!t.dangerous,
+      // Why a tool is considered destructive is the distinction the product
+      // turns on: declared by its author is a fact, matched by name is a
+      // guess. Omitting it here made the console call every MCP tool a guess,
+      // including the one the server explicitly declares.
+      dangerousReason: t.dangerousReason,
       source: t.description.startsWith('[MCP]') ? 'mcp' : 'local',
     })),
   ),

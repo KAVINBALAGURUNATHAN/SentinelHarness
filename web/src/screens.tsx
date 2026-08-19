@@ -648,78 +648,81 @@ export function AgentsPage({ h }: { h: Harness }) {
 
 /* =========================================================== mcp servers === */
 
+/**
+ * MCP servers.
+ *
+ * One panel, not two. The previous version split a server and the tools it
+ * exposes across separate tables, which left a five-column header stretched
+ * over a single row and a page that was mostly empty. A server *is* its tools;
+ * the connection facts belong in the header of the list they describe.
+ */
 export function ServersPage({ h }: { h: Harness }) {
   const mcp = h.health?.mcp ?? null;
-  const mcpTools = h.tools.filter((t) => t.source === 'mcp');
+  const tools = h.tools.filter((t) => t.source === 'mcp');
+  const blocked = tools.filter((t) => t.dangerous).length;
+
+  if (!mcp) {
+    return (
+      <Section title="MCP servers">
+        <EmptyState
+          title="No MCP server connected"
+          hint="The bridge connects at boot. Start the demo server with npm run mcp:demo in server/, then restart the runtime."
+        />
+      </Section>
+    );
+  }
 
   return (
     <div className="space-y-3">
-      <Section title="MCP servers" flush>
-        {mcp ? (
-          <DataTable
-            rows={[mcp]}
-            rowKey={(s) => s.server}
-            columns={[
-              {
-                key: 'server',
-                header: 'Server',
-                cell: (s) => <span className="mono text-fg">{s.server}</span>,
-              },
-              {
-                key: 'transport',
-                header: 'Transport',
-                width: 'w-24',
-                cell: () => <span className="mono text-fg-2">stdio</span>,
-              },
-              {
-                key: 'status',
-                header: 'Status',
-                width: 'w-28',
-                cell: () => (
-                  <span className="inline-flex items-center gap-2 text-ok">
-                    <Dot tone="ok" />
-                    <span className="text-[12px] font-medium">HEALTHY</span>
-                  </span>
-                ),
-              },
-              {
-                key: 'tools',
-                header: 'Tools',
-                width: 'w-24',
-                align: 'right',
-                cell: (s) => <span className="tnum text-fg-2">{s.tools.length}</span>,
-              },
-              {
-                key: 'blocked',
-                header: 'Blocked',
-                width: 'w-24',
-                align: 'right',
-                cell: (s) => (
-                  <span className="tnum text-danger">{s.blocked.length}</span>
-                ),
-              },
+      <Section
+        title={
+          <>
+            <span className="mono text-[13px]">{mcp.server}</span>
+            <span className="inline-flex items-center gap-1.5 text-[12px] font-normal text-ok">
+              <Dot tone="ok" />
+              Healthy
+            </span>
+          </>
+        }
+        action={
+          <HeaderStats
+            items={[
+              { label: 'tools', value: tools.length },
+              { label: 'blocked', value: blocked, tone: blocked ? 'danger' : undefined },
             ]}
-            empty={<EmptyState title="No MCP server connected" />}
           />
-        ) : (
-          <div className="p-4">
-            <EmptyState
-              title="No MCP server connected"
-              hint="The bridge connects at boot. Start the demo server with npm run mcp:demo in server/, then restart the runtime."
-            />
-          </div>
-        )}
-      </Section>
+        }
+        flush
+      >
+        <Toolbar>
+          <span className="text-[11.5px] text-fg-3">
+            Transport <span className="mono text-fg-2">stdio</span>
+          </span>
+          <span className="text-[11.5px] text-fg-3">
+            Discovered <span className="text-fg-2">at boot</span>
+          </span>
+          <ToolbarSpacer />
+          <span className="text-[11.5px] text-fg-3">
+            Governed by the same sandbox as local tools
+          </span>
+        </Toolbar>
 
-      <Section title={`Tools discovered over the protocol · ${mcpTools.length}`} flush>
         <DataTable
-          rows={mcpTools}
+          rows={tools}
           rowKey={(t) => t.name}
-          empty={<EmptyState title="No MCP tools discovered" />}
+          rowTone={(t) =>
+            t.dangerous
+              ? t.dangerousReason === 'declared'
+                ? 'danger'
+                : 'warn'
+              : undefined
+          }
+          empty={<EmptyState title="The server exposed no tools" />}
           columns={[
             {
               key: 'name',
               header: 'Tool',
+              width: 'w-56',
               cell: (t) => <span className="mono text-fg">{t.name}</span>,
             },
             {
@@ -728,28 +731,36 @@ export function ServersPage({ h }: { h: Harness }) {
               width: 'w-32',
               cell: (t) =>
                 t.dangerous ? (
-                  <Badge tone="danger">destructive</Badge>
+                  <span className="text-[12px] text-danger">destructive</span>
                 ) : (
-                  <Badge tone="ok">safe</Badge>
+                  <span className="text-[12px] text-fg-2">safe</span>
                 ),
             },
             {
               key: 'basis',
-              header: 'Basis',
-              cell: (t) =>
-                t.dangerous ? (
-                  <span className="text-fg-2">
-                    {t.dangerousReason === 'declared'
+              header: 'On what basis',
+              cell: (t) => {
+                if (!t.dangerous) return <span className="text-fg-3">—</span>;
+                const declared = t.dangerousReason === 'declared';
+                return (
+                  <span className={declared ? 'text-fg-2' : 'text-warn'}>
+                    {declared
                       ? 'Declared by the server — a fact'
-                      : 'Matched a name pattern — an inference, so a human decides'}
+                      : 'Name pattern only — a guess, so a human decides'}
                   </span>
-                ) : (
-                  <span className="text-fg-3">—</span>
-                ),
+                );
+              },
             },
           ]}
         />
       </Section>
+
+      <p className="px-1 text-[11.5px] leading-relaxed text-fg-3">
+        These tools live in a separate process and are reached over the Model Context
+        Protocol. The harness discovers them at boot and applies the same allowlist,
+        budgets and rules it applies to local tools — the two are indistinguishable once
+        past the sandbox.
+      </p>
     </div>
   );
 }
