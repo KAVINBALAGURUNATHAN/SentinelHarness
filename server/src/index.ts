@@ -19,6 +19,7 @@ import {
   patchRuntimePolicy,
   resetRuntimePolicy,
 } from './harness/policy.js';
+import { checkAction } from './harness/check.js';
 import { TOOLS } from './harness/tools.js';
 import { activeBridge, initMcp } from './mcp/bridge.js';
 import {
@@ -119,6 +120,34 @@ app.get('/api/audit', (req, res) => {
   const runId = typeof req.query.runId === 'string' ? req.query.runId : undefined;
   const limit = Math.min(Number(req.query.limit) || 200, 5000);
   res.json(auditStore.listInterventions(runId, limit));
+});
+
+/**
+ * Single-action check for an agent Sentinel does not host.
+ *
+ * Freshworks AI Agent Studio — and any other platform running its own agent
+ * loop — cannot hand execution to `superviseRun`. It can ask, before acting,
+ * whether a proposed tool call is permitted. Same gates, same order, same
+ * three answers a human reviewer gets; nothing is executed either way.
+ */
+app.post('/api/check', (req, res) => {
+  const toolName = req.body?.toolName ?? req.body?.tool_name;
+  const agentName = req.body?.agentName ?? req.body?.agent_name;
+  if (typeof toolName !== 'string' || !toolName.trim()) {
+    return res
+      .status(400)
+      .json({ error: "body must include 'toolName' (or 'tool_name')" });
+  }
+  res.json(
+    checkAction({
+      agentName:
+        typeof agentName === 'string' && agentName.trim()
+          ? agentName.trim()
+          : 'external-agent',
+      toolName: toolName.trim(),
+      toolArguments: req.body?.toolArguments ?? req.body?.tool_arguments,
+    }),
+  );
 });
 
 /**
