@@ -58,6 +58,56 @@ caught out.
 
 ---
 
+## Supervising a Freshworks agent
+
+Sentinel supervises agents two ways, and the difference matters for this track.
+
+**Hosted.** Sentinel runs the agent itself, hands it a `callTool` seam, and
+refuses calls at the boundary before anything executes. This is the deep demo —
+the sandbox genuinely intercepts.
+
+**Advisory.** Someone else runs the agent. Freddy AI Agent runs its own loop
+inside Freshworks, so Sentinel cannot sit between it and its tools. Instead the
+agent asks, before acting, and Sentinel answers:
+
+```
+POST /api/check
+{ "agent_name": "freshdesk-support-agent",
+  "tool_name":  "delete_customer_account",
+  "tool_arguments": { "user_id": "12345" } }
+
+→ { "decision": "deny", "risk": "high",
+    "reason": "'delete_customer_account' is declared destructive by its author.",
+    "policy": "disallowed_tool", "confidence": "certain" }
+```
+
+Four outcomes, all verified against the running runtime:
+
+| Proposed action | Decision | Why |
+|---|---|---|
+| `lookup_order` | allow | registered, non-destructive, allowlisted |
+| `delete_customer_account` | **deny** | declared destructive by its author — a fact |
+| `revoke_session` | **escalate** | *looks* destructive by name only — an inference |
+| `wipe_everything` | **deny** | no such tool; the agent may be hallucinating |
+
+The escalate row is why this is not a boolean endpoint. An integration offering
+only allow and deny forces every guess to become a verdict. Every check lands in
+the same audit trail as a supervised run.
+
+### Status, stated plainly
+
+`freshworks-app/` contains the AI Action app — `actions.json`, the server
+method, request template and iparams — built against the Freshworks
+`fw-ai-actions-app` contract. It is **not published**. Three things stand
+between it and a live Freddy integration, none of them code:
+
+- FDK validation needs Node 24.x; this machine runs 20.19.6.
+- Freshworks calls from its own servers, so the runtime needs a public URL.
+- Promoting an app to Live is a manual step in the Developer Portal.
+
+So: the decision API is real and demoable today. Freddy has not yet called it.
+
+
 ## Screenshots (ready for Devpost)
 
 Captured from the running app in `docs/screenshots/`:
