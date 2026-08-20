@@ -1,0 +1,19 @@
+{
+  "checkAgentAction": {
+    "schema": {
+      "method": "POST",
+      "host": "<%= iparam.sentinel_host %>",
+      "path": "/api/check",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Sentinel-Key": "<%= iparam.sentinel_api_key %>"
+      }
+    },
+    "options": {
+      "retry": {
+        "attempts": 2,
+        "delay": 300
+      }
+    }
+  }
+}

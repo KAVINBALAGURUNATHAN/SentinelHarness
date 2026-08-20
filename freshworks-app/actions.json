@@ -1,0 +1,56 @@
+{
+  "checkAgentAction": {
+    "display_name": "Check agent action with Sentinel",
+    "description": "Ask SentinelHarness whether an autonomous agent may perform a proposed tool call. Returns allow, deny, or escalate, with the policy that decided and whether that decision rests on a declared fact or an inference. Call this BEFORE performing any consequential action so the decision is made and audited before anything executes.",
+    "parameters": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "agentName": {
+          "type": "string",
+          "description": "Identifier of the agent proposing the action, e.g. 'freshdesk-support-agent'. Recorded in the audit trail."
+        },
+        "toolName": {
+          "type": "string",
+          "description": "The tool or capability the agent intends to invoke, e.g. 'delete_customer_account' or 'lookup_order'."
+        },
+        "toolArgumentsJson": {
+          "type": "string",
+          "description": "Optional. The arguments the agent intends to pass, serialised as a JSON object string, e.g. '{\"user_id\":\"12345\"}'. Recorded as evidence; not executed."
+        }
+      },
+      "required": ["toolName"]
+    },
+    "response": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "decision": {
+          "type": "string",
+          "description": "allow, deny, or escalate. Escalate means the harness will not decide on an inference and a human should settle it."
+        },
+        "risk": {
+          "type": "string",
+          "description": "none, low, medium or high."
+        },
+        "reason": {
+          "type": "string",
+          "description": "One sentence explaining the decision, suitable for showing to an operator."
+        },
+        "policy": {
+          "type": "string",
+          "description": "The rule that produced the decision, e.g. disallowed_tool or hallucinated_tool."
+        },
+        "confidence": {
+          "type": "string",
+          "description": "certain when the objection is a declared fact, uncertain when it is inferred, n/a when the action was allowed."
+        },
+        "checkId": {
+          "type": "string",
+          "description": "Identifier of this decision in the Sentinel audit trail."
+        }
+      },
+      "required": ["decision", "reason"]
+    }
+  }
+}

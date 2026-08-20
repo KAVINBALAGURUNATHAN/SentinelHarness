@@ -131,6 +131,16 @@ app.get('/api/audit', (req, res) => {
  * three answers a human reviewer gets; nothing is executed either way.
  */
 app.post('/api/check', (req, res) => {
+  // Optional shared secret. When SENTINEL_API_KEY is set the caller must
+  // present it, so a publicly reachable runtime is not an open decision
+  // service; when it is unset the endpoint stays open for local development.
+  // Enforced rather than merely documented, because a header the server never
+  // reads is worse than no header at all — it looks like protection.
+  const required = process.env.SENTINEL_API_KEY;
+  if (required && req.get('x-sentinel-key') !== required) {
+    return res.status(401).json({ error: 'invalid or missing X-Sentinel-Key' });
+  }
+
   const toolName = req.body?.toolName ?? req.body?.tool_name;
   const agentName = req.body?.agentName ?? req.body?.agent_name;
   if (typeof toolName !== 'string' || !toolName.trim()) {

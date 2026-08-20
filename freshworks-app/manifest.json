@@ -1,0 +1,22 @@
+{
+  "platform-version": "3.0",
+  "modules": {
+    "common": {
+      "requests": {
+        "checkAgentAction": {}
+      },
+      "functions": {
+        "checkAgentAction": {
+          "timeout": 10
+        }
+      }
+    },
+    "support_ticket": {},
+    "support_contact": {},
+    "freshchat_conversation": {}
+  },
+  "engines": {
+    "node": "24.11.0",
+    "fdk": "10.0.0"
+  }
+}

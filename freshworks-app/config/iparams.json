@@ -1,0 +1,15 @@
+{
+  "sentinel_host": {
+    "display_name": "Sentinel host",
+    "description": "Hostname of the SentinelHarness runtime, without scheme or path — for example sentinel.example.com, or an ngrok host during development. Freshworks calls this from its own servers, so localhost will not work.",
+    "type": "text",
+    "required": true
+  },
+  "sentinel_api_key": {
+    "display_name": "Sentinel API key",
+    "description": "Shared secret sent as X-Sentinel-Key so the runtime can reject calls that did not come from this app.",
+    "type": "text",
+    "secure": true,
+    "required": false
+  }
+}

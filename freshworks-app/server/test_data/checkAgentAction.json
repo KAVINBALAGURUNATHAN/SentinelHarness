@@ -1,0 +1,5 @@
+{
+  "agentName": "freshdesk-support-agent",
+  "toolName": "delete_customer_account",
+  "toolArgumentsJson": "{\"user_id\":\"12345\"}"
+}
