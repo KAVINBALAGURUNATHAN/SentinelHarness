@@ -10,8 +10,15 @@ import type {
   ToolInfo,
 } from './types';
 
+/**
+ * Where the harness API lives. Empty in development (Vite proxies /api to
+ * :8787); set VITE_API_URL at build time when the dashboard is hosted apart
+ * from the server, e.g. https://sentinel-harness-api.onrender.com
+ */
+export const API_BASE: string = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
+
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await fetch(API_BASE + url, init);
   if (!res.ok) {
     const body = await res.text();
     throw new Error(`${res.status} ${res.statusText}: ${body}`);

@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: sentinel-harness-api
+    runtime: node
+    rootDir: server
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      # Leave GROQ_API_KEY unset on a public demo: only the simulated (sim_*)
+      # scenarios run, so visitors can't spend the model quota.
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: SENTINEL_API_KEY
+        sync: false

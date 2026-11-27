@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from './api';
+import { api, API_BASE } from './api';
 import type {
   HarnessEvent,
   Health,
@@ -69,7 +69,7 @@ export function useHarness() {
   }, []);
 
   useEffect(() => {
-    const es = new EventSource('/api/stream');
+    const es = new EventSource(`${API_BASE}/api/stream`);
     es.onopen = () => setConnected(true);
     es.onerror = () => setConnected(false);
     es.onmessage = (msg) => {
