@@ -17,7 +17,9 @@ test('a held run can be denied, allowed, or escalated', async ({ page, request }
   const { runId } = await started.json();
   expect(runId).toBeTruthy();
 
-  await page.goto('/#/overview');
+  // The review controls live on the run's own page, which is where every
+  // "Open run" link in the console leads.
+  await page.goto(`/#/runs?run=${runId}`);
   await expect(page.getByText('Awaiting human review')).toBeVisible();
 
   // All three controls are present and explained.

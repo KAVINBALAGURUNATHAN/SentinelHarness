@@ -5,9 +5,11 @@ import type { RunStatus, Severity } from '../types';
  * Design-system primitives.
  *
  * Rules this file enforces so the pages can't drift:
- *  - one radius (--radius-md), one border colour, no shadows
- *  - colour only ever encodes system state
- *  - a single small-caps label style, used sparingly
+ *  - one radius (6px), one hairline border colour, no shadows
+ *  - colour only ever encodes system state, and is carried by a dot or a
+ *    low-alpha tinted badge; text and numbers stay neutral
+ *  - sentence case everywhere; no tracked-out uppercase labels
+ *  - mono only for identifiers (run ids, tool and rule names, JSON)
  */
 
 /* ------------------------------------------------------------------ tone --- */
@@ -30,7 +32,7 @@ const TONE_BG: Record<Tone, string> = {
   neutral: 'bg-raised text-fg-2',
 };
 
-/** Soft-halo dots, defined in index.css so the shadow stays consistent. */
+/** Flat state dots, defined in index.css. */
 const TONE_DOT: Record<Tone, string> = {
   ok: 'dot dot-ok',
   warn: 'dot dot-warn',
@@ -84,13 +86,13 @@ export function StatusIndicator({
 }) {
   const tone = STATUS_TONE[status];
   return (
-    <span className={`inline-flex items-center gap-2 ${TONE_FG[tone]}`}>
+    <span className="inline-flex items-center gap-2 text-fg-2" title={STATUS_LABEL[status]}>
       <span
         className={`h-1.5 w-1.5 ${TONE_DOT[tone]} ${status === 'running' ? 'live' : ''}`}
         aria-hidden
       />
       {withLabel && (
-        <span className="whitespace-nowrap text-[12px] font-medium">
+        <span className="whitespace-nowrap text-[13px]">
           {STATUS_LABEL[status]}
         </span>
       )}
@@ -112,11 +114,11 @@ export function Dot({ tone, live }: { tone: Tone; live?: boolean }) {
 /**
  * State label.
  *
- * Deliberately not a filled pill. A table with a coloured capsule on every row
- * reads as chrome and buries the value the row is actually about; the state is
- * carried by a small flat indicator plus the word itself in a muted semantic
- * colour. `solid` is available for the rare place a badge must survive being
- * scanned out of context, and is used sparingly.
+ * Default: a small state dot beside the word in neutral text. The dot carries
+ * the state, the word stays readable. `solid` renders a subdued tinted badge
+ * (low-alpha fill, muted tone text, case as given) for places a verdict must
+ * survive being scanned out of context, such as an event stream's action
+ * column.
  */
 export function Badge({
   tone = 'neutral',
@@ -132,7 +134,7 @@ export function Badge({
   if (solid) {
     return (
       <span
-        className={`inline-flex items-center rounded px-1.5 py-px text-[10.5px] font-medium uppercase tracking-[0.04em] ring-1 ring-inset ring-current/25 ${TONE_BG[tone]} ${
+        className={`inline-flex h-5 items-center whitespace-nowrap rounded-sm px-1.5 text-[12px] font-medium leading-none ${TONE_BG[tone]} ${
           mono ? 'mono' : ''
         }`}
       >
@@ -142,12 +144,12 @@ export function Badge({
   }
   return (
     <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] ${TONE_FG[tone]} ${
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] text-fg-2 ${
         mono ? 'mono' : ''
       }`}
     >
       {tone !== 'neutral' && (
-        <span className={`h-1 w-1 rounded-full ${TONE_DOT[tone]}`} aria-hidden />
+        <span className={`h-1.5 w-1.5 ${TONE_DOT[tone]}`} aria-hidden />
       )}
       {children}
     </span>
@@ -168,10 +170,10 @@ export function TokenBadge({
   struck?: boolean;
 }) {
   return (
-    <span className="inline-flex items-center gap-2 rounded-md border border-line bg-raised px-2.5 py-1">
+    <span className="inline-flex items-center gap-2 rounded-md border border-line bg-raised px-2 py-0.5">
       <Dot tone={tone} />
       <span
-        className={`mono text-[11.5px] ${
+        className={`mono text-[12.5px] ${
           struck ? 'text-fg-3 line-through decoration-danger/50' : 'text-fg-2'
         }`}
       >
@@ -200,20 +202,20 @@ export function Button({
   title?: string;
   testId?: string;
 }) {
-  // Sharp corners, uppercase, no fill. The one exception is `primary`, which
-  // is reserved for the single committing action on a screen — saving policy,
-  // resolving a review — so a filled button always means "this changes state".
+  // Sentence case, quiet surface. `primary` is reserved for the single
+  // committing action on a screen (saving policy, resolving a review), so a
+  // filled blue button always means "this changes state".
   const base =
-    'inline-flex items-center justify-center gap-1.5 rounded-sm border font-medium uppercase tracking-[0.04em] transition-colors active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 disabled:active:translate-y-0';
+    'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md border font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40';
   const variants = {
     default:
-      'border-line-strong bg-transparent text-fg-2 hover:border-fg-3/70 hover:bg-white/[0.03] hover:text-fg disabled:hover:border-line-strong',
+      'border-line-strong bg-raised text-fg-2 hover:bg-overlay hover:text-fg disabled:hover:bg-raised',
     primary:
-      'border-info bg-info text-white hover:bg-info/85 disabled:hover:bg-info',
+      'border-info-solid bg-info-solid text-white hover:brightness-110 disabled:hover:brightness-100',
     ghost:
-      'border-transparent text-fg-2 hover:bg-white/[0.03] hover:text-fg',
+      'border-transparent text-fg-2 hover:bg-white/[0.04] hover:text-fg',
   };
-  const sizes = { sm: 'h-7 px-2.5 text-[11px]', md: 'h-[30px] px-3 text-[11.5px]' };
+  const sizes = { sm: 'h-7 px-2.5 text-[13px]', md: 'h-8 px-3 text-[13px]' };
   return (
     <button
       type="button"
@@ -230,12 +232,40 @@ export function Button({
 
 /* ------------------------------------------------------------------ label --- */
 
-/** The one small-caps style in the system. Used for section labels only. */
+/** Muted micro-label, sentence case. For field and group labels. */
 export function Label({ children }: { children: ReactNode }) {
   return (
-    <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-fg-3">
+    <span className="text-[12px] font-medium text-fg-3">
       {children}
     </span>
+  );
+}
+
+/* ------------------------------------------------------------ page header --- */
+
+/**
+ * Title and one plain sentence saying what the page is for. Body-adjacent
+ * size: hierarchy comes from weight, not scale.
+ */
+export function PageHeader({
+  title,
+  description,
+  aside,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  aside?: ReactNode;
+}) {
+  return (
+    <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-1">
+      <div className="min-w-0">
+        <h1 className="text-[15px] font-semibold text-fg">{title}</h1>
+        {description && (
+          <p className="mt-0.5 max-w-[90ch] text-[13.5px] text-fg-3">{description}</p>
+        )}
+      </div>
+      {aside && <div className="text-[13px] text-fg-3">{aside}</div>}
+    </header>
   );
 }
 
@@ -256,14 +286,14 @@ export function Section({
   return (
     <section className="surface">
       {title && (
-        <header className="flex min-h-[42px] flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-line px-3.5 py-2">
-          <h2 className="flex items-center gap-2.5 text-[12.5px] font-semibold tracking-tight text-fg">
+        <header className="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line px-4 py-2">
+          <h2 className="flex items-center gap-2 text-[14px] font-medium text-fg">
             {title}
           </h2>
           {action && <div className="flex items-center gap-2">{action}</div>}
         </header>
       )}
-      <div className={flush ? '' : 'p-3.5'}>{children}</div>
+      <div className={flush ? '' : 'p-4'}>{children}</div>
     </section>
   );
 }
@@ -283,13 +313,12 @@ export function HeaderStats({
   return (
     <div className="flex items-center gap-x-4">
       {items.map((m) => (
-        <span key={m.label} className="flex items-baseline gap-1.5">
-          <span
-            className={`tnum text-[13px] font-semibold ${m.tone ? TONE_FG[m.tone] : 'text-fg'}`}
-          >
+        <span key={m.label} className="flex items-center gap-1.5">
+          {m.tone && <Dot tone={m.tone} />}
+          <span className="tnum text-[13px] font-medium text-fg">
             {m.value ?? '—'}
           </span>
-          <span className="text-[11px] text-fg-3">{m.label}</span>
+          <span className="text-[12px] text-fg-3">{m.label}</span>
         </span>
       ))}
     </div>
@@ -308,24 +337,17 @@ export function MetricStrip({
   items: { label: string; value: number | string; tone?: Tone; hint?: string }[];
 }) {
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-line bg-line lg:grid-cols-4">
       {items.map((m) => (
-        <div
-          key={m.label}
-          className="rounded-lg border border-line bg-panel px-4 py-3"
-        >
+        <div key={m.label} className="bg-panel px-4 py-3">
           <div className="flex items-center gap-2">
-            <Dot tone={m.tone ?? 'neutral'} />
-            <span className="text-[11.5px] font-medium text-fg-3">{m.label}</span>
+            {m.tone && <Dot tone={m.tone} />}
+            <span className="text-[13px] text-fg-3">{m.label}</span>
           </div>
-          <div
-            className={`tnum mt-1.5 text-[24px] font-semibold leading-none tracking-tight ${
-              m.tone ? TONE_FG[m.tone] : 'text-fg'
-            }`}
-          >
+          <div className="tnum mt-1 text-[22px] font-medium leading-tight tracking-tight text-fg">
             {m.value}
           </div>
-          {m.hint && <div className="mt-1 text-[11.5px] text-fg-3">{m.hint}</div>}
+          {m.hint && <div className="mt-0.5 text-[12px] text-fg-3">{m.hint}</div>}
         </div>
       ))}
     </div>
@@ -387,7 +409,7 @@ export function DataTable<T>({
 
   return (
     <div className="w-full overflow-x-auto">
-      <table className={`w-full ${minWidth} border-collapse text-[12.5px]`}>
+      <table className={`w-full ${minWidth} border-collapse text-[13.5px]`}>
         {/* Sticky so the column meaning survives a long scroll — the audit log
             runs to well over a thousand rows. */}
         <thead className="sticky top-0 z-10 bg-panel">
@@ -395,7 +417,7 @@ export function DataTable<T>({
             {columns.map((c) => (
               <th
                 key={c.key}
-                className={`whitespace-nowrap px-3.5 py-2 text-[10.5px] font-medium uppercase tracking-[0.06em] text-fg-3 ${
+                className={`whitespace-nowrap px-4 py-2 text-[12px] font-medium text-fg-3 ${
                   c.align === 'right' ? 'text-right' : 'text-left'
                 } ${c.width ?? ''}`}
               >
@@ -428,7 +450,7 @@ export function DataTable<T>({
                   {columns.map((c) => (
                     <td
                       key={c.key}
-                      className={`px-3.5 py-2.5 align-middle ${
+                      className={`px-4 py-2 align-middle ${
                         c.align === 'right' ? 'text-right' : 'text-left'
                       }`}
                     >
@@ -441,7 +463,7 @@ export function DataTable<T>({
                     data-testid={testId ? `${testId}-detail-${key}` : undefined}
                     className="border-b border-line/60 bg-canvas"
                   >
-                    <td colSpan={columns.length} className="px-3.5 py-3">
+                    <td colSpan={columns.length} className="px-4 py-3">
                       {renderExpanded(row)}
                     </td>
                   </tr>
@@ -467,8 +489,8 @@ export function DetailPanel({
     <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[140px_minmax(0,1fr)]">
       {items.map((i, n) => (
         <div key={n} className="contents">
-          <dt className="text-[12px] text-fg-3">{i.label}</dt>
-          <dd className="min-w-0 text-[12.5px] text-fg-2">{i.value}</dd>
+          <dt className="text-[13px] text-fg-3">{i.label}</dt>
+          <dd className="min-w-0 text-[13.5px] text-fg-2">{i.value}</dd>
         </div>
       ))}
     </dl>
@@ -480,8 +502,8 @@ export function DetailPanel({
 export function EmptyState({ title, hint }: { title: string; hint?: string }) {
   return (
     <div className="px-4 py-8 text-center">
-      <p className="text-[13px] text-fg-2">{title}</p>
-      {hint && <p className="mt-1 text-[12.5px] text-fg-3">{hint}</p>}
+      <p className="text-[14px] text-fg-2">{title}</p>
+      {hint && <p className="mt-1 text-[13.5px] text-fg-3">{hint}</p>}
     </div>
   );
 }
@@ -491,7 +513,7 @@ export function EmptyState({ title, hint }: { title: string; hint?: string }) {
 /** Raw data is opt-in, never the default presentation. */
 export function RawJson({ value }: { value: unknown }) {
   return (
-    <pre className="mono max-h-80 overflow-auto rounded-md border border-line bg-canvas p-3 text-[11.5px] leading-relaxed text-fg-2">
+    <pre className="mono max-h-80 overflow-auto rounded-md border border-line bg-canvas p-3 text-[12.5px] leading-relaxed text-fg-2">
       {typeof value === 'string' ? value : JSON.stringify(value, null, 2)}
     </pre>
   );
@@ -552,20 +574,16 @@ export function CompactMetrics({ items }: { items: CompactMetric[] }) {
       className={`grid grid-cols-2 gap-px overflow-hidden rounded-md border border-line bg-line sm:grid-cols-3 ${cols}`}
     >
       {items.map((m) => (
-        <div key={m.label} className="bg-panel px-3 py-2.5">
+        <div key={m.label} className="bg-panel px-4 py-3">
           <div className="flex items-center gap-1.5">
             {m.tone && <Dot tone={m.tone} />}
-            <span className="truncate text-[11px] font-medium text-fg-3">{m.label}</span>
+            <span className="truncate text-[13px] text-fg-3">{m.label}</span>
           </div>
-          <div
-            className={`tnum mt-1 text-[19px] font-semibold leading-none tracking-tight ${
-              m.tone ? TONE_FG[m.tone] : 'text-fg'
-            }`}
-          >
+          <div className="tnum mt-1 text-[20px] font-medium leading-tight tracking-tight text-fg">
             {m.value ?? <span className="text-fg-3">—</span>}
           </div>
           {m.hint && (
-            <p className="mt-1 truncate text-[10.5px] text-fg-3" title={m.hint}>
+            <p className="mt-0.5 truncate text-[12px] text-fg-3" title={m.hint}>
               {m.hint}
             </p>
           )}
@@ -586,14 +604,14 @@ export function CompactMetrics({ items }: { items: CompactMetric[] }) {
  */
 export function Toolbar({ children }: { children: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-canvas/40 px-3.5 py-2">
+    <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
       {children}
     </div>
   );
 }
 
 const CONTROL =
-  'h-[26px] rounded border border-line bg-panel px-2 text-[12px] text-fg-2 transition-colors hover:border-line-strong focus:border-line-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-info';
+  'h-7 rounded-md border border-line bg-raised px-2 text-[13px] text-fg-2 transition-colors hover:border-line-strong focus:border-line-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-info';
 
 export function SearchInput({
   value,
@@ -650,7 +668,7 @@ export function Select<T extends string>({
 }) {
   return (
     <label className="flex items-center gap-1.5">
-      <span className="text-[11px] text-fg-3">{label}</span>
+      <span className="text-[12px] text-fg-3">{label}</span>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value as T)}
@@ -686,7 +704,7 @@ export function Segmented<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className="flex h-[26px] items-center rounded border border-line bg-panel p-px"
+      className="flex h-7 items-center rounded-md border border-line bg-raised p-0.5"
     >
       {options.map((o) => (
         <button
@@ -694,7 +712,7 @@ export function Segmented<T extends string>({
           onClick={() => onChange(o.value)}
           aria-pressed={value === o.value}
           data-testid={testId ? `${testId}-${o.value}` : undefined}
-          className={`h-full rounded-[3px] px-2 text-[11.5px] transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-info ${
+          className={`h-full rounded-sm px-2 text-[13px] transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-info ${
             value === o.value
               ? 'bg-overlay text-fg'
               : 'text-fg-3 hover:text-fg-2'

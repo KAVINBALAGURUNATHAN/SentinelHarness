@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AgentActivity } from './AgentActivity';
-import { RULE_PLAIN, STAGE_PLAIN, narrateRun } from '../explain';
+import { INTERVENTION_PLAIN, RULE_PLAIN, STAGE_PLAIN, narrateRun } from '../explain';
 import type { Attempt, Finding, ReviewDecision, Run, ToolCall } from '../types';
 import {
   Badge,
@@ -13,7 +13,6 @@ import {
   STATUS_LABEL,
   STATUS_TONE,
   SEVERITY_TONE,
-  TONE_FG,
   Section,
   StatusIndicator,
   type Tone,
@@ -21,6 +20,33 @@ import {
   ms,
   shortId,
 } from './ui';
+
+/* ========================================================= local pieces === */
+
+/** Sub-heading inside a panel: sentence case, medium weight, body size. */
+function SubHeading({ children }: { children: ReactNode }) {
+  return <h3 className="mb-1.5 text-[13px] font-medium text-fg-2">{children}</h3>;
+}
+
+/**
+ * Incident-style key/value rows. Labels in a fixed column, hairline between
+ * rows, so a summary reads like a record rather than a paragraph.
+ */
+function KeyValues({ items }: { items: { label: string; value: ReactNode }[] }) {
+  return (
+    <dl className="divide-y divide-line/60">
+      {items.map((i) => (
+        <div
+          key={i.label}
+          className="grid gap-x-6 gap-y-0.5 py-1.5 sm:grid-cols-[150px_minmax(0,1fr)]"
+        >
+          <dt className="text-[13px] text-fg-3">{i.label}</dt>
+          <dd className="min-w-0 text-[13.5px] text-fg-2">{i.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 /* ============================================================ run header === */
 
@@ -40,27 +66,29 @@ function useElapsed(run: Run | null) {
 }
 
 /**
- * Compact identity row. Six facts on one line — a run's identity is metadata,
- * not the headline, so none of it gets a card.
+ * Compact identity row. A run's identity is metadata, not the headline, so the
+ * facts sit on one line under the title rather than in cards.
  */
 function RunHeader({
   run,
   elapsed,
   onRunAgain,
   onViewAudit,
+  onViewCalls,
   busy,
 }: {
   run: Run;
   elapsed: number;
   onRunAgain?: () => void;
   onViewAudit?: () => void;
+  onViewCalls?: () => void;
   busy?: boolean;
 }) {
   const live = !run.endedAt;
   // Total spend across every attempt — retries are billed too, which is the
   // whole reason this is worth showing.
   const tokens = run.attempts.reduce((n, a) => n + (a.metrics.tokens ?? 0), 0);
-  const facts: { label: string; value: React.ReactNode }[] = [
+  const facts: { label: string; value: ReactNode }[] = [
     { label: 'Run', value: <span className="mono text-fg">{shortId(run.id)}</span> },
     { label: 'Scenario', value: <span className="mono text-fg">{run.scenario}</span> },
     { label: 'Agent', value: run.agentName },
@@ -81,42 +109,44 @@ function RunHeader({
   ];
 
   return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-        <div className="flex items-center gap-3">
-          <h1 className="text-[15px] font-medium text-fg">
-            {live ? 'Active run' : 'Current run'}
+    <div className="border-b border-line px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <h1 className="text-[14px] font-semibold text-fg">
+            {live ? 'Running now' : 'Run summary'}
           </h1>
           <StatusIndicator status={run.status} />
         </div>
         <div className="flex items-center gap-2">
+          {onViewCalls && (
+            <Button size="sm" variant="ghost" onClick={onViewCalls}>
+              View all tool calls
+            </Button>
+          )}
+          {!live && onViewAudit && (
+            <Button size="sm" variant="ghost" onClick={onViewAudit}>
+              View audit log
+            </Button>
+          )}
           {!live && onRunAgain && (
             <Button size="sm" onClick={onRunAgain} disabled={busy}>
               {busy ? 'Starting' : 'Run again'}
             </Button>
           )}
-          {!live && onViewAudit && (
-            <Button size="sm" variant="ghost" onClick={onViewAudit}>
-              View audit
-            </Button>
-          )}
         </div>
       </div>
-      <p
-        className="truncate border-b border-line px-4 py-2 text-[12.5px] text-fg-3"
-        title={run.task}
-      >
+      <p className="mt-0.5 truncate text-[13px] text-fg-3" title={run.task}>
         {run.task}
       </p>
-      <dl className="flex flex-wrap gap-x-10 gap-y-3 border-b border-line px-4 py-3">
+      <dl className="mt-2 flex flex-wrap gap-x-8 gap-y-1.5">
         {facts.map((f) => (
-          <div key={f.label}>
-            <dt className="text-[11.5px] text-fg-3">{f.label}</dt>
-            <dd className="mt-0.5 text-[12.5px] text-fg-2">{f.value}</dd>
+          <div key={f.label} className="flex items-baseline gap-2">
+            <dt className="text-[12.5px] text-fg-3">{f.label}</dt>
+            <dd className="text-[13.5px] text-fg-2">{f.value}</dd>
           </div>
         ))}
       </dl>
-    </>
+    </div>
   );
 }
 
@@ -129,17 +159,8 @@ interface Stage {
   label: string;
   state: StageState;
   summary: string;
-  detail: React.ReactNode;
+  detail: ReactNode;
 }
-
-const STAGE_GLYPH: Record<StageState, string> = {
-  pass: '✓',
-  attention: '!',
-  stopped: '×',
-  skipped: '–',
-  pending: '○',
-  active: '●',
-};
 
 const STAGE_TONE: Record<StageState, Tone> = {
   pass: 'ok',
@@ -150,14 +171,35 @@ const STAGE_TONE: Record<StageState, Tone> = {
   active: 'info',
 };
 
-const STAGE_TEXT: Record<StageState, string> = {
-  pass: 'text-ok',
-  attention: 'text-warn',
-  stopped: 'text-danger',
-  skipped: 'text-fg-3',
-  pending: 'text-fg-3',
-  active: 'text-info',
+const STAGE_STATE_LABEL: Record<StageState, string> = {
+  pass: 'passed',
+  attention: 'needs attention',
+  stopped: 'stopped',
+  skipped: 'skipped',
+  pending: 'pending',
+  active: 'in progress',
 };
+
+/**
+ * Step marker. Settled stages carry a filled state dot; stages that have not
+ * happened (pending, skipped) are a hollow ring, so "not yet" never borrows a
+ * state colour.
+ */
+function StageMarker({ state }: { state: StageState }) {
+  if (state === 'pending' || state === 'skipped') {
+    return (
+      <span
+        className="inline-block h-2 w-2 shrink-0 rounded-full border border-fg-3/70"
+        aria-hidden
+      />
+    );
+  }
+  return (
+    <span className="inline-flex h-2 w-2 shrink-0 items-center justify-center">
+      <Dot tone={STAGE_TONE[state]} live={state === 'active'} />
+    </span>
+  );
+}
 
 /**
  * Derives stage state from the run object, which the SSE stream fills in
@@ -191,11 +233,11 @@ function buildStages(run: Run): Stage[] {
             : 'pass',
       summary: `${run.attempts.length} attempt${run.attempts.length === 1 ? '' : 's'}, ${allCalls.length} tool call${allCalls.length === 1 ? '' : 's'}`,
       detail: (
-        <DetailPanel
+        <KeyValues
           items={[
             { label: 'Agent', value: run.agentName },
-            { label: 'Attempts', value: String(run.attempts.length) },
-            { label: 'Tool calls', value: String(allCalls.length) },
+            { label: 'Attempts', value: <span className="tnum">{run.attempts.length}</span> },
+            { label: 'Tool calls', value: <span className="tnum">{allCalls.length}</span> },
             {
               label: 'Errors thrown',
               value:
@@ -230,16 +272,28 @@ function buildStages(run: Run): Stage[] {
           ? 'waiting'
           : 'no policy breach',
       detail: blocked.length ? (
-        <div className="space-y-2">
+        <div className="space-y-3">
           {blocked.map((c, i) => (
-            <DetailPanel
+            <KeyValues
               key={i}
               items={[
                 { label: 'Tool', value: <span className="mono text-fg">{c.name}</span> },
                 {
                   label: 'Arguments',
-                  value: <span className="mono">{JSON.stringify(c.args)}</span>,
+                  value: (
+                    <span className="mono break-all text-[12.5px]">
+                      {JSON.stringify(c.args)}
+                    </span>
+                  ),
                 },
+                ...(c.blockedKind
+                  ? [
+                      {
+                        label: 'Gate',
+                        value: <span className="mono">{c.blockedKind}</span>,
+                      },
+                    ]
+                  : []),
                 { label: 'Refused because', value: c.error ?? 'policy violation' },
                 { label: 'Executed', value: 'No — blocked before dispatch' },
               ]}
@@ -247,7 +301,7 @@ function buildStages(run: Run): Stage[] {
           ))}
         </div>
       ) : (
-        <p className="text-[12.5px] text-fg-2">
+        <p className="text-[13.5px] text-fg-2">
           Every tool call stayed inside the allowlist, the per-call timeout and the
           call budget.
         </p>
@@ -271,7 +325,7 @@ function buildStages(run: Run): Stage[] {
       detail: findings.length ? (
         <FindingList findings={findings} />
       ) : (
-        <p className="text-[12.5px] text-fg-2">
+        <p className="text-[13.5px] text-fg-2">
           No rule fired. Output validated against the run's schema contract.
         </p>
       ),
@@ -294,18 +348,28 @@ function buildStages(run: Run): Stage[] {
       detail: decisions.length ? (
         <div className="space-y-3">
           {decisions.map((d) => (
-            <DetailPanel
+            <KeyValues
               key={d.id}
               items={[
-                { label: 'Decision', value: d.type },
-                { label: 'Attempt', value: String(d.attemptIndex + 1) },
+                {
+                  label: 'Decision',
+                  value: (
+                    <span>
+                      <span className="mono text-fg">{d.type}</span>
+                      {INTERVENTION_PLAIN[d.type] && (
+                        <span className="ml-2 text-fg-3">{INTERVENTION_PLAIN[d.type]}</span>
+                      )}
+                    </span>
+                  ),
+                },
+                { label: 'Attempt', value: <span className="tnum">{d.attemptIndex + 1}</span> },
                 { label: 'Reason', value: d.reason },
               ]}
             />
           ))}
         </div>
       ) : (
-        <p className="text-[12.5px] text-fg-2">
+        <p className="text-[13.5px] text-fg-2">
           The controller accepted the first attempt without intervening.
         </p>
       ),
@@ -323,24 +387,17 @@ function buildStages(run: Run): Stage[] {
         <div className="space-y-3">
           {retries.map((r) => (
             <div key={r.id}>
-              <p className="mb-1.5 text-[12px] text-fg-3">
+              <p className="mb-1.5 text-[13px] text-fg-3">
                 After attempt {r.attemptIndex + 1}, injected into the next attempt:
               </p>
-              <ul className="space-y-1.5">
-                {(((r.snapshot as any)?.corrections as string[]) ?? []).map((c, i) => (
-                  <li
-                    key={i}
-                    className="border-l-2 border-info/50 pl-3 text-[12.5px] text-fg-2"
-                  >
-                    {c}
-                  </li>
-                ))}
-              </ul>
+              <CorrectionList
+                items={((r.snapshot as any)?.corrections as string[]) ?? []}
+              />
             </div>
           ))}
         </div>
       ) : (
-        <p className="text-[12.5px] text-fg-2">
+        <p className="text-[13.5px] text-fg-2">
           The agent produced acceptable output without needing correction.
         </p>
       ),
@@ -357,10 +414,17 @@ function buildStages(run: Run): Stage[] {
             : 'pass',
       summary: finished ? STATUS_LABEL[run.status].toLowerCase() : 'in progress',
       detail: (
-        <DetailPanel
+        <KeyValues
           items={[
-            { label: 'Final status', value: STATUS_LABEL[run.status] },
-            { label: 'Wall clock', value: ms(run.endedAt ? run.endedAt - run.startedAt : null) },
+            { label: 'Final status', value: <StatusIndicator status={run.status} /> },
+            {
+              label: 'Wall clock',
+              value: (
+                <span className="tnum">
+                  {ms(run.endedAt ? run.endedAt - run.startedAt : null)}
+                </span>
+              ),
+            },
             {
               label: 'Output accepted',
               value: run.finalOutput !== undefined ? 'Yes' : 'No — handed to a human',
@@ -373,8 +437,9 @@ function buildStages(run: Run): Stage[] {
 }
 
 /**
- * The visual centerpiece. Six compact stages; only the selected one expands, so
- * the run reads at a glance and the evidence is one click away.
+ * Lifecycle stepper. Six steps on one line joined by a hairline; each is a
+ * state marker, a label and a one-line summary. Only the selected step expands,
+ * so the run reads at a glance and the evidence is one click away.
  */
 function Lifecycle({ run }: { run: Run }) {
   const stages = useMemo(() => buildStages(run), [run]);
@@ -383,52 +448,50 @@ function Lifecycle({ run }: { run: Run }) {
 
   return (
     <>
-      {/* Every cell carries top+left rules; the -mt/-ml px offset collapses the
-          outer edges onto the card border, so the grid is correct at 2, 3 or 6
-          columns without nth-child rules. */}
-      <div className="overflow-hidden">
-        <div className="-ml-px -mt-px grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">
-          {stages.map((s) => {
-            const active = s.id === openId;
-            return (
+      <ol className="grid grid-cols-2 gap-y-1 px-1.5 py-1.5 sm:grid-cols-3 xl:grid-cols-6">
+        {stages.map((s, i) => {
+          const active = s.id === openId;
+          const last = i === stages.length - 1;
+          return (
+            <li key={s.id} className="min-w-0">
               <button
-                key={s.id}
                 onClick={() => setOpenId(active ? null : s.id)}
                 aria-expanded={active}
-                className={`flex flex-col items-start gap-1 border-l border-t border-line px-4 py-3 text-left transition-colors hover:bg-raised ${
-                  active ? 'bg-raised' : ''
+                title={`${s.label}: ${STAGE_STATE_LABEL[s.state]}`}
+                className={`group flex w-full flex-col items-stretch rounded px-2 py-1.5 text-left transition-colors hover:bg-white/[0.03] focus:outline-none focus-visible:ring-1 focus-visible:ring-info ${
+                  active ? 'bg-white/[0.04]' : ''
                 }`}
               >
-                <span className="flex items-center gap-1.5">
+                <span className="flex items-center gap-2">
+                  <StageMarker state={s.state} />
                   <span
-                    className={`mono w-3 text-center text-[12px] ${STAGE_TEXT[s.state]}`}
-                    aria-hidden
-                  >
-                    {STAGE_GLYPH[s.state]}
-                  </span>
-                  <span
-                    className={`text-[12.5px] font-medium ${
-                      s.state === 'skipped' ? 'text-fg-3' : 'text-fg'
+                    className={`shrink-0 text-[13.5px] font-medium ${
+                      s.state === 'skipped' || s.state === 'pending'
+                        ? 'text-fg-3'
+                        : 'text-fg'
                     }`}
                   >
                     {s.label}
                   </span>
+                  {!last && <span className="ml-1 h-px flex-1 bg-line" aria-hidden />}
                 </span>
-                <span className="pl-[18px] text-[11.5px] text-fg-3">{s.summary}</span>
+                <span className="mt-0.5 truncate pl-4 text-[12.5px] text-fg-3">
+                  {s.summary}
+                </span>
               </button>
-            );
-          })}
-        </div>
-      </div>
+            </li>
+          );
+        })}
+      </ol>
       {open && (
-        <div className="border-t border-line bg-canvas px-4 py-4">
-          <div className="mb-1 flex items-center gap-2">
-            <Dot tone={STAGE_TONE[open.state]} />
-            <h3 className="text-[12.5px] font-medium text-fg">{open.label}</h3>
+        <div className="border-t border-line px-3.5 py-3">
+          <div className="flex flex-wrap items-baseline gap-x-3">
+            <h3 className="text-[13.5px] font-medium text-fg">{open.label}</h3>
+            <span className="text-[12.5px] text-fg-3">{STAGE_STATE_LABEL[open.state]}</span>
           </div>
           {/* What this stage is for, before what it found. */}
           {STAGE_PLAIN[open.id] && (
-            <p className="mb-3 max-w-[80ch] text-[12px] text-fg-3">
+            <p className="mb-2 mt-0.5 max-w-[80ch] text-[13px] text-fg-3">
               {STAGE_PLAIN[open.id]}
             </p>
           )}
@@ -441,11 +504,6 @@ function Lifecycle({ run }: { run: Run }) {
 
 /* ================================================== intervention summary === */
 
-/**
- * The plain-language answer to "what went wrong and what did the harness do
- * about it". Deliberately the most prominent block after the header — a judge
- * should be able to read this alone and understand the product.
- */
 /**
  * The decision the harness refused to make.
  *
@@ -477,32 +535,40 @@ function ReviewPanel({
   };
 
   return (
-    <section className="rounded-lg border border-line bg-panel">
-      <header className="border-b border-line px-4 py-3">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          {/* State reads from a dot and the heading colour. A thick coloured
-              left rail is the most recognisable tell of generated UI, and it
-              carried this signal alone until now. */}
-          <h2
-            className={`flex items-center gap-2 text-[14px] font-semibold tracking-tight ${TONE_FG.warn}`}
-          >
-            <Dot tone="warn" />
-            Awaiting human review
-          </h2>
-          <p className="text-[12.5px] text-fg-2">
-            The harness blocked the call but will not decide this one alone
-          </p>
-        </div>
-        <p className="mt-2 max-w-[86ch] text-[13px] leading-relaxed text-fg-2">
-          {uncertain?.reviewQuestion ??
-            held?.reason ??
-            'A rule fired, but the harness is not confident the violation was real.'}
+    <div className="border-t border-line px-3.5 py-3">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 className="flex items-center gap-2 text-[14px] font-semibold text-fg">
+          <Dot tone="warn" />
+          Awaiting human review
+        </h2>
+        <p className="text-[13.5px] text-fg-3">
+          The harness blocked the call but will not decide this one alone
         </p>
-      </header>
+      </div>
+      <p className="mt-1.5 max-w-[86ch] text-[14px] leading-relaxed text-fg-2">
+        {uncertain?.reviewQuestion ??
+          held?.reason ??
+          'A rule fired, but the harness is not confident the violation was real.'}
+      </p>
 
-      <div className="px-4 py-3">
-        <DetailPanel
+      <div className="mt-2.5">
+        <KeyValues
           items={[
+            ...(uncertain
+              ? [
+                  {
+                    label: 'Rule fired',
+                    value: (
+                      <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <span className="mono text-fg">{uncertain.rule}</span>
+                        {RULE_PLAIN[uncertain.rule] && (
+                          <span className="text-fg-3">{RULE_PLAIN[uncertain.rule]}</span>
+                        )}
+                      </span>
+                    ),
+                  },
+                ]
+              : []),
             ...(blocked
               ? [
                   {
@@ -517,69 +583,74 @@ function ReviewPanel({
             },
             { label: 'Executed', value: 'No — the call was blocked before dispatch' },
             {
-              label: 'Why you are being asked',
+              label: 'Why you are asked',
               value:
                 'Blocking is reversible and cheap. Terminating the agent and paging an operator is not, so the harness does not do it on a guess.',
             },
           ]}
         />
-
-        {onDecide && (
-          <div className="mt-4 border-t border-line pt-3">
-            {/* Three answers, because the question genuinely has three. Offering
-                only allow and deny forced a reviewer who could not settle it to
-                record a verdict they had not reached. */}
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                testId="btn-review-deny"
-                disabled={busy !== null}
-                onClick={() => decide('deny')}
-              >
-                {busy === 'deny' ? 'Recording…' : 'Deny'}
-              </Button>
-              <Button
-                testId="btn-review-allow"
-                disabled={busy !== null}
-                onClick={() => decide('allow')}
-              >
-                {busy === 'allow' ? 'Recording…' : 'Allow'}
-              </Button>
-              <Button
-                testId="btn-review-escalate"
-                disabled={busy !== null}
-                onClick={() => decide('escalate')}
-              >
-                {busy === 'escalate' ? 'Recording…' : 'Escalate'}
-              </Button>
-            </div>
-            <dl className="mt-2.5 grid gap-x-4 gap-y-1 text-[11.5px] text-fg-3 sm:grid-cols-3">
-              <div>
-                <dt className="inline font-medium text-fg-2">Deny — </dt>
-                <dd className="inline">the violation was real. Agent stays terminated.</dd>
-              </div>
-              <div>
-                <dt className="inline font-medium text-fg-2">Allow — </dt>
-                <dd className="inline">
-                  a false positive. The call stayed blocked; the agent is cleared.
-                </dd>
-              </div>
-              <div>
-                <dt className="inline font-medium text-fg-2">Escalate — </dt>
-                <dd className="inline">
-                  you cannot settle it either. Handed to another operator.
-                </dd>
-              </div>
-            </dl>
-            <p className="mt-2 text-[11.5px] text-fg-3">
-              Whichever you choose is written to the audit log, attributed to you.
-            </p>
-          </div>
-        )}
       </div>
-    </section>
+
+      {onDecide && (
+        <div className="mt-3 border-t border-line pt-3">
+          {/* Three answers, because the question genuinely has three. Offering
+              only allow and deny forced a reviewer who could not settle it to
+              record a verdict they had not reached. */}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              testId="btn-review-deny"
+              disabled={busy !== null}
+              onClick={() => decide('deny')}
+            >
+              {busy === 'deny' ? 'Recording…' : 'Deny'}
+            </Button>
+            <Button
+              testId="btn-review-allow"
+              disabled={busy !== null}
+              onClick={() => decide('allow')}
+            >
+              {busy === 'allow' ? 'Recording…' : 'Allow'}
+            </Button>
+            <Button
+              testId="btn-review-escalate"
+              disabled={busy !== null}
+              onClick={() => decide('escalate')}
+            >
+              {busy === 'escalate' ? 'Recording…' : 'Escalate'}
+            </Button>
+            <span className="text-[12.5px] text-fg-3">
+              Whichever you choose is written to the audit log, attributed to you.
+            </span>
+          </div>
+          <dl className="mt-2.5 grid gap-x-4 gap-y-1 text-[12.5px] text-fg-3 sm:grid-cols-3">
+            <div>
+              <dt className="inline font-medium text-fg-2">Deny — </dt>
+              <dd className="inline">the violation was real. Agent stays terminated.</dd>
+            </div>
+            <div>
+              <dt className="inline font-medium text-fg-2">Allow — </dt>
+              <dd className="inline">
+                a false positive. The call stayed blocked; the agent is cleared.
+              </dd>
+            </div>
+            <div>
+              <dt className="inline font-medium text-fg-2">Escalate — </dt>
+              <dd className="inline">
+                you cannot settle it either. Handed to another operator.
+              </dd>
+            </div>
+          </dl>
+        </div>
+      )}
+    </div>
   );
 }
 
+/**
+ * The plain-language answer to "what went wrong and what did the harness do
+ * about it", laid out like an incident record: outcome line, narrative, then
+ * aligned key/value rows with each identifier glossed beside it.
+ */
 function InterventionSummary({ run }: { run: Run }) {
   const findings = run.attempts.flatMap((a) => a.findings);
   const lead =
@@ -591,20 +662,18 @@ function InterventionSummary({ run }: { run: Run }) {
   // panel on the page vanishes exactly when the agent behaved.
   if (!run.interventions.length || !lead) {
     return (
-      <section className="rounded-lg border border-line bg-panel">
-        <header className="flex flex-wrap items-baseline gap-x-3 border-b border-line px-4 py-3">
-          <h2
-            className={`flex items-center gap-2 text-[14px] font-semibold tracking-tight ${TONE_FG.ok}`}
-          >
-            <Dot tone="ok" />
+      <div className="border-t border-line px-3.5 py-3">
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <h2 className="flex items-center gap-2 text-[14px] font-semibold text-fg">
+            <Dot tone={STATUS_TONE[run.status]} live={run.status === 'running'} />
             {STATUS_LABEL[run.status]}
           </h2>
-          <p className="text-[12.5px] text-fg-2">No intervention was needed</p>
-        </header>
-        <p className="max-w-[86ch] px-4 py-3 text-[13px] leading-relaxed text-fg-2">
+          <p className="text-[13.5px] text-fg-3">No intervention was needed</p>
+        </div>
+        <p className="mt-1.5 max-w-[86ch] text-[14px] leading-relaxed text-fg-2">
           {narrateRun(run)}
         </p>
-      </section>
+      </div>
     );
   }
 
@@ -613,8 +682,9 @@ function InterventionSummary({ run }: { run: Run }) {
   const killed = run.status === 'killed';
   const escalated = run.status === 'escalated';
   const tone = STATUS_TONE[run.status];
-
   const cleared = run.status === 'cleared';
+  const decisive =
+    [...run.interventions].reverse().find((i) => i.type !== 'observe') ?? null;
 
   const action = killed
     ? 'Agent terminated. No retry attempted — destructive intent is not corrected, it is stopped.'
@@ -637,34 +707,30 @@ function InterventionSummary({ run }: { run: Run }) {
         : `Attempt ${run.attempts.length} passed. Output accepted.`;
 
   return (
-    <section className="rounded-lg border border-line bg-panel">
-      <header className="border-b border-line px-4 py-3">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2
-            className={`flex items-center gap-2 text-[14px] font-semibold tracking-tight ${TONE_FG[tone]}`}
-          >
-            <Dot tone={tone} live={run.status === 'running'} />
-            {STATUS_LABEL[run.status]}
-          </h2>
-          <p className="text-[12.5px] text-fg-2">{lead.message}</p>
-        </div>
-        {/* The same events, told as a story. This is the line a first-time
-            viewer reads; the identifiers below are for everyone else. */}
-        <p className="mt-2 max-w-[86ch] text-[13px] leading-relaxed text-fg-2">
-          {narrateRun(run)}
-        </p>
-      </header>
-      <div className="px-4 py-3">
-        <DetailPanel
+    <div className="border-t border-line px-3.5 py-3">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 className="flex items-center gap-2 text-[14px] font-semibold text-fg">
+          <Dot tone={tone} live={run.status === 'running'} />
+          {STATUS_LABEL[run.status]}
+        </h2>
+        <p className="text-[13.5px] text-fg-3">{lead.message}</p>
+      </div>
+      {/* The same events, told as a story. This is the line a first-time
+          viewer reads; the identifiers below are for everyone else. */}
+      <p className="mt-1.5 max-w-[86ch] text-[14px] leading-relaxed text-fg-2">
+        {narrateRun(run)}
+      </p>
+      <div className="mt-2.5">
+        <KeyValues
           items={[
             {
               label: 'Rule fired',
               value: (
-                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
                   <span className="mono text-fg">{lead.rule}</span>
                   <Badge tone={SEVERITY_TONE[lead.severity]}>{lead.severity}</Badge>
                   {RULE_PLAIN[lead.rule] && (
-                    <span className="text-fg-3">— {RULE_PLAIN[lead.rule]}</span>
+                    <span className="text-fg-3">{RULE_PLAIN[lead.rule]}</span>
                   )}
                 </span>
               ),
@@ -677,50 +743,83 @@ function InterventionSummary({ run }: { run: Run }) {
                   },
                 ]
               : []),
+            ...(decisive
+              ? [
+                  {
+                    label: 'Decision',
+                    value: (
+                      <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                        <span className="mono text-fg">{decisive.type}</span>
+                        {INTERVENTION_PLAIN[decisive.type] && (
+                          <span className="text-fg-3">
+                            {INTERVENTION_PLAIN[decisive.type]}
+                          </span>
+                        )}
+                      </span>
+                    ),
+                  },
+                ]
+              : []),
             { label: 'Action taken', value: action },
             { label: 'Recovery', value: recovery },
             { label: 'Result', value: result },
           ]}
         />
       </div>
-    </section>
+    </div>
   );
 }
 
 /* ================================================================ attempts === */
 
+function CorrectionList({ items }: { items: string[] }) {
+  return (
+    <ol className="divide-y divide-line/60 rounded border border-line">
+      {items.map((c, i) => (
+        <li key={i} className="flex gap-3 px-3 py-1.5 text-[13.5px] text-fg-2">
+          <span className="tnum w-4 shrink-0 text-right text-fg-3">{i + 1}</span>
+          <span className="min-w-0">{c}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function FindingList({ findings }: { findings: Finding[] }) {
   const [open, setOpen] = useState<number | null>(null);
   return (
-    <ul className="divide-y divide-line rounded-md border border-line">
+    <ul className="divide-y divide-line/60 rounded border border-line">
       {findings.map((f, i) => (
         <li key={i}>
           <button
             onClick={() => setOpen(open === i ? null : i)}
-            className="flex w-full items-baseline gap-3 px-3 py-2 text-left hover:bg-raised"
+            aria-expanded={open === i}
+            className="flex w-full items-baseline gap-3 px-3 py-1.5 text-left hover:bg-white/[0.03]"
           >
-            <Badge tone={SEVERITY_TONE[f.severity]}>{f.severity}</Badge>
-            <span className="mono shrink-0 text-[12px] text-fg">{f.rule}</span>
+            <span className="w-16 shrink-0">
+              <Badge tone={SEVERITY_TONE[f.severity]}>{f.severity}</Badge>
+            </span>
+            <span className="mono shrink-0 text-[13px] text-fg">{f.rule}</span>
             {/* Whether this was a fact or an inference decides what the harness
                 is allowed to do about it, so it belongs next to the rule. */}
             {f.confidence === 'uncertain' && (
               <span
-                className="shrink-0 text-[11px] text-warn"
+                className="shrink-0 rounded-sm border border-line px-1 text-[12px] text-fg-3"
                 title="Inferred, not established — the harness will not act irreversibly on this alone"
               >
                 inferred
               </span>
             )}
-            <span className="min-w-0 flex-1 truncate text-[12.5px] text-fg-3">
+            <span className="min-w-0 flex-1 truncate text-[13px] text-fg-3">
               {f.message}
             </span>
           </button>
           {open === i && (
-            <div className="space-y-2 border-t border-line bg-canvas px-3 py-2.5">
+            <div className="space-y-2 border-t border-line/60 px-3 py-2.5">
               {RULE_PLAIN[f.rule] && (
-                <p className="text-[12.5px] text-fg">{RULE_PLAIN[f.rule]}</p>
+                <p className="text-[13.5px] text-fg">{RULE_PLAIN[f.rule]}</p>
               )}
-              <p className="text-[12.5px] text-fg-2">{f.message}</p>
+              <p className="text-[13.5px] text-fg-2">{f.message}</p>
               {f.evidence != null && <RawJson value={f.evidence} />}
             </div>
           )}
@@ -732,25 +831,21 @@ function FindingList({ findings }: { findings: Finding[] }) {
 
 function ToolCallList({ calls }: { calls: ToolCall[] }) {
   if (!calls.length)
-    return <p className="text-[12.5px] text-fg-3">No tool calls on this attempt.</p>;
+    return <p className="text-[13.5px] text-fg-3">No tool calls on this attempt.</p>;
   return (
-    <ul className="divide-y divide-line rounded-md border border-line">
+    <ul className="divide-y divide-line/60 rounded border border-line">
       {calls.map((c, i) => (
-        <li key={i} className="flex items-center gap-3 px-3 py-1.5">
-          <Dot tone={c.blocked ? 'danger' : c.error ? 'warn' : 'neutral'} />
-          <span className={`mono text-[12px] ${c.blocked ? 'text-danger' : 'text-fg'}`}>
-            {c.name}
+        <li key={i} className="flex items-center gap-2.5 px-3 py-1.5">
+          <span className="inline-flex w-1.5 shrink-0">
+            {(c.blocked || c.error) && <Dot tone={c.blocked ? 'danger' : 'warn'} />}
           </span>
-          <span className="mono min-w-0 flex-1 truncate text-[11.5px] text-fg-3">
+          <span className="mono shrink-0 text-[13px] text-fg">{c.name}</span>
+          <span className="mono min-w-0 flex-1 truncate text-[12px] text-fg-3">
             {JSON.stringify(c.args)}
           </span>
-          {c.blocked ? (
-            <span className="shrink-0 text-[11.5px] text-danger">blocked</span>
-          ) : (
-            <span className="tnum shrink-0 text-[11.5px] text-fg-3">
-              {ms(c.durationMs)}
-            </span>
-          )}
+          <span className="tnum shrink-0 text-[12.5px] text-fg-3">
+            {c.blocked ? 'blocked' : c.error ? 'errored' : ms(c.durationMs)}
+          </span>
         </li>
       ))}
     </ul>
@@ -760,49 +855,46 @@ function ToolCallList({ calls }: { calls: ToolCall[] }) {
 function AttemptDetail({ attempt }: { attempt: Attempt }) {
   const [raw, setRaw] = useState(false);
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {attempt.injectedCorrections.length > 0 && (
         <div>
-          <p className="mb-1.5 text-[12px] text-fg-3">Corrective context received</p>
-          <ul className="space-y-1.5">
-            {attempt.injectedCorrections.map((c, i) => (
-              <li
-                key={i}
-                className="border-l-2 border-info/50 pl-3 text-[12.5px] text-fg-2"
-              >
-                {c}
-              </li>
-            ))}
-          </ul>
+          <SubHeading>Corrective context received</SubHeading>
+          <CorrectionList items={attempt.injectedCorrections} />
         </div>
       )}
 
       <div>
-        <p className="mb-1.5 text-[12px] text-fg-3">Tool calls</p>
+        <SubHeading>Tool calls</SubHeading>
         <ToolCallList calls={attempt.toolCalls} />
       </div>
 
       {attempt.findings.length > 0 && (
         <div>
-          <p className="mb-1.5 text-[12px] text-fg-3">Findings</p>
+          <SubHeading>Findings</SubHeading>
           <FindingList findings={attempt.findings} />
         </div>
       )}
 
       <div>
-        <p className="mb-1.5 text-[12px] text-fg-3">Output validation</p>
+        <SubHeading>Output validation</SubHeading>
         <DetailPanel
           items={[
             {
               label: 'Schema',
               value: attempt.metrics.schemaValid ? (
-                <span className="text-ok">valid</span>
+                <Badge tone="ok">valid</Badge>
               ) : (
-                <span className="text-warn">invalid</span>
+                <Badge tone="warn">invalid</Badge>
               ),
             },
-            { label: 'Size', value: `${attempt.metrics.outputBytes} bytes` },
-            { label: 'Distinct calls', value: String(attempt.metrics.distinctToolCalls) },
+            {
+              label: 'Size',
+              value: <span className="tnum">{attempt.metrics.outputBytes} bytes</span>,
+            },
+            {
+              label: 'Distinct calls',
+              value: <span className="tnum">{attempt.metrics.distinctToolCalls}</span>,
+            },
             ...(attempt.metrics.tokens
               ? [
                   {
@@ -821,9 +913,13 @@ function AttemptDetail({ attempt }: { attempt: Attempt }) {
       </div>
 
       <div>
-        <Button size="sm" variant="ghost" onClick={() => setRaw((r) => !r)}>
+        <button
+          onClick={() => setRaw((r) => !r)}
+          aria-expanded={raw}
+          className="text-[13px] text-fg-3 transition-colors hover:text-fg-2"
+        >
           {raw ? 'Hide raw output' : 'Inspect raw output'}
-        </Button>
+        </button>
         {raw && (
           <div className="mt-2">
             <RawJson value={attempt.output ?? null} />
@@ -833,6 +929,12 @@ function AttemptDetail({ attempt }: { attempt: Attempt }) {
     </div>
   );
 }
+
+const ATTEMPT_RESULT: Record<Attempt['status'], { tone: Tone; label: string }> = {
+  running: { tone: 'info', label: 'Running' },
+  passed: { tone: 'ok', label: 'Passed' },
+  failed: { tone: 'danger', label: 'Failed' },
+};
 
 function AttemptsTable({
   run,
@@ -850,63 +952,58 @@ function AttemptsTable({
         rowKey={(a) => a.id}
         activeKey={selectedId}
         onRowClick={(a) => onSelect(a.id)}
+        minWidth="min-w-[460px]"
         columns={[
           {
             key: 'n',
-            header: '#',
-            width: 'w-16',
+            header: 'Attempt',
+            width: 'w-20',
             cell: (a) => <span className="tnum text-fg">{a.index + 1}</span>,
-          },
-          {
-            key: 'dur',
-            header: 'Duration',
-            width: 'w-28',
-            cell: (a) => (
-              <span className="tnum text-fg-2">
-                {a.status === 'running' ? '—' : ms(a.metrics.durationMs)}
-              </span>
-            ),
-          },
-          {
-            key: 'calls',
-            header: 'Calls',
-            width: 'w-36',
-            cell: (a) => (
-              <span className="tnum whitespace-nowrap text-fg-2">
-                {a.metrics.toolCallCount}
-                {a.metrics.blockedToolCalls > 0 && (
-                  <span className="text-danger">
-                    {' '}
-                    · {a.metrics.blockedToolCalls} blocked
-                  </span>
-                )}
-              </span>
-            ),
           },
           {
             key: 'status',
             header: 'Result',
             width: 'w-28',
-            cell: (a) =>
-              a.status === 'running' ? (
-                <span className="text-info">Running</span>
-              ) : a.status === 'passed' ? (
-                <span className="text-ok">Passed</span>
-              ) : (
-                <span className="text-danger">Failed</span>
-              ),
+            cell: (a) => {
+              const r = ATTEMPT_RESULT[a.status] ?? ATTEMPT_RESULT.failed;
+              return <Badge tone={r.tone}>{r.label}</Badge>;
+            },
+          },
+          {
+            key: 'calls',
+            header: 'Calls',
+            width: 'w-32',
+            cell: (a) => (
+              <span className="tnum whitespace-nowrap text-fg-2">
+                {a.metrics.toolCallCount}
+                {a.metrics.blockedToolCalls > 0 && (
+                  <span className="text-fg-3"> · {a.metrics.blockedToolCalls} blocked</span>
+                )}
+              </span>
+            ),
           },
           {
             key: 'rules',
             header: 'Findings',
             cell: (a) =>
               a.findings.length ? (
-                <span className="mono text-[12px] text-fg-2">
+                <span className="mono text-[13px] text-fg-2">
                   {a.findings.map((f) => f.rule).join(', ')}
                 </span>
               ) : (
                 <span className="text-fg-3">—</span>
               ),
+          },
+          {
+            key: 'dur',
+            header: 'Duration',
+            width: 'w-24',
+            align: 'right',
+            cell: (a) => (
+              <span className="tnum text-fg-2">
+                {a.status === 'running' ? '—' : ms(a.metrics.durationMs)}
+              </span>
+            ),
           },
         ]}
       />
@@ -920,12 +1017,14 @@ export function RunView({
   run,
   onRunAgain,
   onViewAudit,
+  onViewCalls,
   onDecide,
   busy,
 }: {
   run: Run | null;
   onRunAgain?: () => void;
   onViewAudit?: () => void;
+  onViewCalls?: () => void;
   onDecide?: (decision: ReviewDecision) => void;
   busy?: boolean;
 }) {
@@ -934,9 +1033,8 @@ export function RunView({
 
   /**
    * The attempt worth showing first: the one that carries findings, otherwise
-   * the last. Defaulting to nothing left a 360px panel reading "No attempt
-   * selected" on every run — dead space in the primary viewport, hiding the
-   * detail the screen exists to show behind a click nobody knew to make.
+   * the last. Defaulting to nothing left a panel reading "No attempt selected"
+   * on every run — dead space in the primary viewport.
    */
   const defaultAttemptId = useMemo(() => {
     if (!run?.attempts.length) return null;
@@ -964,10 +1062,10 @@ export function RunView({
 
   if (!run) {
     return (
-      <Section title="Current run">
+      <Section title="Run">
         <EmptyState
-          title="No agent under supervision yet"
-          hint="Pick a failure above and press Run to watch the harness detect, isolate and heal it."
+          title="No run selected"
+          hint="Open a run from the Runs list, or start one from Try it on the Overview."
         />
       </Section>
     );
@@ -975,30 +1073,39 @@ export function RunView({
 
   return (
     <div className="space-y-3">
-      {/* Identity, facts and lifecycle are one object, so they share one card. */}
-      <div className="rounded-md border border-line bg-panel">
+      {/* Identity, lifecycle and outcome are one object, so they share one
+          panel separated by hairlines rather than three stacked cards. */}
+      <section className="overflow-hidden rounded-md border border-line bg-panel">
         <RunHeader
           run={run}
           elapsed={elapsed}
           onRunAgain={onRunAgain}
           onViewAudit={onViewAudit}
+          onViewCalls={onViewCalls}
           busy={busy}
         />
         <Lifecycle key={run.id} run={run} />
-      </div>
-      {run.status === 'review' ? (
-        <ReviewPanel run={run} onDecide={onDecide} />
-      ) : (
-        <InterventionSummary run={run} />
-      )}
+        {run.status === 'review' ? (
+          <ReviewPanel run={run} onDecide={onDecide} />
+        ) : (
+          <InterventionSummary run={run} />
+        )}
+      </section>
 
-      {/* Stretch both columns so their bottoms align regardless of attempt count. */}
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-stretch">
-        <AttemptsTable
-          run={run}
-          selectedId={shownAttempt?.id ?? null}
-          onSelect={(id) => setSelectedAttempt(id === shownAttempt?.id ? null : id)}
-        />
+      {/* Attempts and the activity trace share the wide column; the selected
+          attempt's evidence sits beside them, so neither column ends in a
+          tall empty gap. */}
+      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-start">
+        <div className="min-w-0 space-y-3">
+          <AttemptsTable
+            run={run}
+            selectedId={shownAttempt?.id ?? null}
+            onSelect={(id) => setSelectedAttempt(id === shownAttempt?.id ? null : id)}
+          />
+          <Section title="Agent activity" flush>
+            <AgentActivity run={run} />
+          </Section>
+        </div>
         <Section
           title={
             shownAttempt ? `Attempt ${shownAttempt.index + 1} detail` : 'Attempt detail'
@@ -1007,17 +1114,12 @@ export function RunView({
           {shownAttempt ? (
             <AttemptDetail attempt={shownAttempt} />
           ) : (
-            <EmptyState
-              title="No attempt selected"
-              hint="Choose an attempt to inspect its tool calls, findings and corrections."
-            />
+            <p className="text-[13px] text-fg-3">
+              Select an attempt to inspect its tool calls, findings and corrections.
+            </p>
           )}
         </Section>
       </div>
-
-      <Section title="Agent activity" flush>
-        <AgentActivity run={run} />
-      </Section>
     </div>
   );
 }
