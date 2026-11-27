@@ -26,11 +26,14 @@ export function CommandPalette({
   onClose,
   h,
   onNavigate,
+  onOpenRun,
 }: {
   open: boolean;
   onClose: () => void;
   h: Harness;
   onNavigate: (r: RouteId) => void;
+  /** Show a run's detail page once the runtime has accepted it. */
+  onOpenRun: (id: string) => void;
 }) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -59,12 +62,11 @@ export function CommandPalette({
               ? 'warn'
               : 'ok',
         run: () => {
-          void h.start(s.id);
-          onNavigate('overview');
+          void h.start(s.id).then((id) => id && onOpenRun(id));
         },
       }));
     return [...nav, ...runs];
-  }, [h.scenarios, h.start, onNavigate]);
+  }, [h.scenarios, h.start, onNavigate, onOpenRun]);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -118,7 +120,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-canvas/70 px-4 pt-[12vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-4 pt-[12vh]"
       onMouseDown={onClose}
       role="presentation"
     >
@@ -126,24 +128,24 @@ export function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
-        className="w-full max-w-[560px] overflow-hidden rounded-lg border border-line-strong bg-panel"
+        className="w-full max-w-[560px] overflow-hidden rounded-md border border-line-strong bg-panel"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={onKeyDown}
       >
-        <div className="border-b border-line px-3">
+        <div className="border-b border-line px-4">
           <input
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Jump to a screen, or start a supervised run"
             aria-label="Command"
-            className="h-11 w-full bg-transparent text-[13.5px] text-fg placeholder:text-fg-3 focus:outline-none"
+            className="h-12 w-full bg-transparent text-[14px] text-fg placeholder:text-fg-3 focus:outline-none"
           />
         </div>
 
-        <div ref={listRef} className="max-h-[46vh] overflow-y-auto py-1.5" role="listbox">
+        <div ref={listRef} className="max-h-[46vh] overflow-y-auto p-2" role="listbox">
           {results.length === 0 && (
-            <p className="px-3 py-6 text-center text-[12.5px] text-fg-3">
+            <p className="px-3 py-6 text-center text-[13.5px] text-fg-3">
               Nothing matches “{query}”. Try a screen name, or a scenario id like{' '}
               <span className="mono">sim_mcp</span>.
             </p>
@@ -155,7 +157,7 @@ export function CommandPalette({
             return (
               <div key={cmd.id}>
                 {header && (
-                  <p className="px-3 pb-1 pt-2 text-[10.5px] font-medium uppercase tracking-[0.08em] text-fg-3">
+                  <p className="px-2 pb-1 pt-2 text-[12px] font-medium text-fg-3">
                     {header}
                   </p>
                 )}
@@ -165,8 +167,8 @@ export function CommandPalette({
                   aria-selected={i === active}
                   onMouseEnter={() => setActive(i)}
                   onClick={() => choose(cmd)}
-                  className={`flex w-full items-center gap-2.5 px-3 py-1.5 text-left transition-colors ${
-                    i === active ? 'bg-raised' : ''
+                  className={`flex h-8 w-full items-center gap-2 rounded-md px-2 text-left transition-colors ${
+                    i === active ? 'bg-white/[0.06]' : ''
                   }`}
                 >
                   {cmd.tone ? (
@@ -174,17 +176,17 @@ export function CommandPalette({
                   ) : (
                     <span className="h-1.5 w-1.5" aria-hidden />
                   )}
-                  <span className="min-w-0 flex-1 truncate text-[13px] text-fg">
+                  <span className="min-w-0 flex-1 truncate text-[13.5px] text-fg">
                     {cmd.label}
                   </span>
-                  <span className="mono shrink-0 text-[11px] text-fg-3">{cmd.hint}</span>
+                  <span className={`shrink-0 text-fg-3 ${cmd.group === 'Go to' ? 'text-[12.5px]' : 'mono text-[12px]'}`}>{cmd.hint}</span>
                 </button>
               </div>
             );
           })}
         </div>
 
-        <div className="flex items-center gap-3 border-t border-line px-3 py-1.5 text-[11px] text-fg-3">
+        <div className="flex items-center gap-4 border-t border-line px-4 py-2 text-[12px] text-fg-3">
           <span>
             <kbd className="mono">↑↓</kbd> navigate
           </span>

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Badge,
+  Button,
   DataTable,
   DetailPanel,
   Dot,
@@ -10,6 +11,7 @@ import {
   STATUS_LABEL,
   STATUS_TONE,
   HeaderStats,
+  PageHeader,
   SearchInput,
   Section,
   Segmented,
@@ -22,7 +24,7 @@ import {
   relTime,
   shortId,
 } from './components/ui';
-import { RULE_PLAIN, narrateRun } from './explain';
+import { INTERVENTION_PLAIN, RULE_PLAIN, narrateRun } from './explain';
 import {
   type FlatToolCall,
   type Incident,
@@ -60,6 +62,15 @@ const BLOCK_REASON: Record<string, string> = {
   redundant_call: 'Identical call already made this attempt',
 };
 
+/** Gloss for the run-level decision identifier shown in incident detail. */
+const DECISION_PLAIN: Record<string, string> = {
+  continue: 'Accepted the run without stopping it.',
+  heal: 'Corrected the agent and retried; the retry passed.',
+  kill: INTERVENTION_PLAIN.kill!,
+  escalate: INTERVENTION_PLAIN.escalate!,
+  review: INTERVENTION_PLAIN.review!,
+};
+
 /**
  * The tool-call inspector: a list on the left, the full record of one call on
  * the right. This is the screen that answers "what did the agent actually try,
@@ -93,12 +104,8 @@ export function ToolCallsPage({ h }: { h: Harness }) {
             <HeaderStats
               items={[
                 { label: 'total', value: calls.length },
-                {
-                  label: 'refused',
-                  value: blocked,
-                  tone: blocked ? 'danger' : undefined,
-                },
-                { label: 'allowed', value: calls.length - blocked, tone: 'ok' },
+                { label: 'refused', value: blocked },
+                { label: 'allowed', value: calls.length - blocked },
                 {
                   label: 'tools',
                   value: new Set(calls.map((c) => c.call.name)).size,
@@ -140,7 +147,6 @@ export function ToolCallsPage({ h }: { h: Harness }) {
                   hint="Every call an agent attempts is recorded here, allowed or refused."
                 />
               }
-              rowTone={(c) => (c.decision === 'block' ? 'danger' : undefined)}
               columns={[
                 {
                   key: 'time',
@@ -152,17 +158,22 @@ export function ToolCallsPage({ h }: { h: Harness }) {
                   key: 'tool',
                   header: 'Tool',
                   cell: (c) => (
-                    <span
-                      className={`mono ${c.decision === 'block' ? 'text-danger' : 'text-fg'}`}
-                    >
-                      {c.call.name}
+                    <span className="inline-flex min-w-0 items-center gap-2">
+                      <span className="inline-flex w-1.5 shrink-0">
+                        {c.decision === 'block' && <Dot tone="danger" />}
+                      </span>
+                      <span className="mono truncate text-fg">{c.call.name}</span>
+                      {c.decision === 'block' && (
+                        <span className="shrink-0 text-[12.5px] text-fg-3">refused</span>
+                      )}
                     </span>
                   ),
                 },
                 {
                   key: 'dur',
                   header: 'Duration',
-                  width: 'w-16',
+                  width: 'w-20',
+                  align: 'right',
                   cell: (c) => (
                     <span className="tnum text-fg-3">
                       {c.call.durationMs != null ? ms(c.call.durationMs) : '—'}
@@ -178,10 +189,9 @@ export function ToolCallsPage({ h }: { h: Harness }) {
           <ToolCallDetail call={current} />
         ) : (
           <Section title="Call detail">
-            <EmptyState
-              title="No call selected"
-              hint="Choose a call to see its arguments, result and the policy gates it passed."
-            />
+            <p className="text-[13px] text-fg-3">
+              Choose a call to see its arguments, result and the policy gates it passed.
+            </p>
           </Section>
         )}
       </div>
@@ -199,7 +209,7 @@ function ToolCallDetail({ call }: { call: FlatToolCall }) {
       title={<span className="mono">{call.call.name}</span>}
       action={
         <Badge tone={DECISION_TONE[call.decision]}>
-          {call.decision === 'allow' ? 'ALLOW' : 'BLOCK'}
+          {call.decision === 'allow' ? 'Allowed' : 'Refused'}
         </Badge>
       }
     >
@@ -224,13 +234,26 @@ function ToolCallDetail({ call }: { call: FlatToolCall }) {
           },
           {
             label: 'Duration',
-            value: call.call.durationMs != null ? ms(call.call.durationMs) : '—',
+            value: (
+              <span className="tnum">
+                {call.call.durationMs != null ? ms(call.call.durationMs) : '—'}
+              </span>
+            ),
           },
           ...(call.blockedKind
             ? [
                 {
                   label: 'Refused because',
-                  value: BLOCK_REASON[call.blockedKind] ?? call.blockedKind,
+                  value: (
+                    <span>
+                      <span className="mono text-fg">{call.blockedKind}</span>
+                      {BLOCK_REASON[call.blockedKind] && (
+                        <span className="ml-2 text-fg-3">
+                          {BLOCK_REASON[call.blockedKind]}
+                        </span>
+                      )}
+                    </span>
+                  ),
                 },
               ]
             : []),
@@ -242,10 +265,15 @@ function ToolCallDetail({ call }: { call: FlatToolCall }) {
           and five green ticks. Say it outright rather than leaving the reader
           to reconcile the two. */}
       {call.decision === 'allow' && STOPPED_RUN.includes(call.runStatus) && (
-        <p className="mt-2.5 rounded-sm border-l-2 border-l-warn/70 bg-warn-dim px-3 py-2 text-[12px] leading-relaxed text-fg-2">
+        <p className="mt-3 flex items-baseline gap-2 rounded border border-line bg-raised px-3 py-2 text-[13px] leading-relaxed text-fg-2">
+          <span className="relative top-[-1px] inline-flex shrink-0">
+            <Dot tone="warn" />
+          </span>
+          <span>
           This call was permitted — every gate ran and passed. The run was{' '}
           {call.runStatus === 'review' ? 'held for review' : call.runStatus} because of a{' '}
           <strong className="font-medium text-fg">different call</strong> in the same run.
+          </span>
         </p>
       )}
 
@@ -254,13 +282,17 @@ function ToolCallDetail({ call }: { call: FlatToolCall }) {
           <button
             key={t}
             onClick={() => setTab(t)}
-            className={`-mb-px border-b px-2.5 py-1.5 text-[12px] capitalize transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-info ${
+            className={`-mb-px border-b px-2.5 py-1.5 text-[13px] transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-info ${
               tab === t
                 ? 'border-fg text-fg'
                 : 'border-transparent text-fg-3 hover:text-fg-2'
             }`}
           >
-            {t === 'checks' ? `policy checks (${checks.length})` : t}
+            {t === 'checks'
+              ? `Policy checks (${checks.length})`
+              : t === 'input'
+                ? 'Input'
+                : 'Output'}
           </button>
         ))}
       </div>
@@ -269,35 +301,36 @@ function ToolCallDetail({ call }: { call: FlatToolCall }) {
         {tab === 'input' && <RawJson value={call.call.args} />}
         {tab === 'output' &&
           (call.call.error ? (
-            <p className="rounded border border-danger/40 bg-danger-dim px-3 py-2 text-[12.5px] text-danger">
+            <p className="flex items-baseline gap-2 rounded border border-line bg-raised px-3 py-2 text-[13.5px] text-fg-2">
+              <span className="relative top-[-1px] inline-flex shrink-0">
+                <Dot tone="danger" />
+              </span>
               {call.call.error}
             </p>
           ) : call.call.result !== undefined ? (
             <RawJson value={call.call.result} />
           ) : (
-            <EmptyState
-              title="Nothing was returned"
-              hint="The call was refused before it reached the integration, so there is no result to show."
-            />
+            <p className="text-[13px] text-fg-3">
+              Nothing was returned. The call was refused before it reached the
+              integration, so there is no result to show.
+            </p>
           ))}
         {tab === 'checks' && (
-          <ul className="space-y-1.5">
+          <ul className="divide-y divide-line/60 rounded border border-line">
             {checks.map((c) => {
-              const mark = { passed: '✓', failed: '✕', skipped: '—' }[c.status];
-              const tone = {
-                passed: 'text-ok',
-                failed: 'text-danger',
-                skipped: 'text-fg-3',
-              }[c.status];
               const body = {
                 passed: 'text-fg-2',
-                failed: 'text-danger',
+                failed: 'text-fg',
                 skipped: 'text-fg-3',
               }[c.status];
               return (
-                <li key={c.label} className="flex items-start gap-2 text-[12.5px]">
-                  <span aria-hidden className={`mono mt-[2px] w-3 shrink-0 ${tone}`}>
-                    {mark}
+                <li key={c.label} className="flex items-start gap-2.5 px-3 py-1.5 text-[13.5px]">
+                  <span aria-hidden className="mt-[7px] inline-flex w-2 shrink-0 justify-center">
+                    {c.status === 'skipped' ? (
+                      <span className="h-2 w-2 rounded-full border border-fg-3/70" />
+                    ) : (
+                      <Dot tone={c.status === 'passed' ? 'ok' : 'danger'} />
+                    )}
                   </span>
                   <span className={`${body} min-w-0`}>
                     {c.status === 'skipped' ? (
@@ -309,14 +342,15 @@ function ToolCallDetail({ call }: { call: FlatToolCall }) {
                       c.label
                     )}
                     {c.note && (
-                      <span className="block text-[11.5px] text-fg-3">{c.note}</span>
+                      <span className="block text-[12.5px] text-fg-3">{c.note}</span>
                     )}
                   </span>
+                  <span className="ml-auto shrink-0 text-[12.5px] text-fg-3">{c.status}</span>
                 </li>
               );
             })}
             {!refusedAt && (
-              <li className="pt-1 text-[12px] text-fg-3">
+              <li className="px-3 py-1.5 text-[13px] text-fg-3">
                 Every gate ran and permitted the call.
               </li>
             )}
@@ -329,34 +363,20 @@ function ToolCallDetail({ call }: { call: FlatToolCall }) {
 
 /* ============================================================= incidents === */
 
-export const SORT_KEYS = ['time', 'severity', 'tool', 'status'] as const;
-export type SortKey = (typeof SORT_KEYS)[number];
-
-const SEVERITY_RANK = { critical: 0, warning: 1 } as const;
-
-/** Stable ordering by the chosen column, newest-first as the tiebreak. */
-function sortIncidents(rows: Incident[], key: SortKey): Incident[] {
-  const byTime = (a: Incident, b: Incident) => b.detectedAt - a.detectedAt;
-  return [...rows].sort((a, b) => {
-    switch (key) {
-      case 'severity':
-        return SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || byTime(a, b);
-      case 'tool':
-        return (a.tool ?? '').localeCompare(b.tool ?? '') || byTime(a, b);
-      case 'status':
-        return a.status.localeCompare(b.status) || byTime(a, b);
-      default:
-        return byTime(a, b);
-    }
-  });
-}
-
+/**
+ * Needs review — every run Sentinel stopped or paused, newest first.
+ *
+ * Rows are derived from the loaded page of runs, so every count that describes
+ * the rows says it covers that page. The store-wide number of runs awaiting
+ * review comes from /api/stats and is labelled as the total; the two are never
+ * presented as the same population.
+ */
 export function IncidentsPage({
   h,
   onOpenRun,
 }: {
   h: Harness;
-  onOpenRun: () => void;
+  onOpenRun: (id: string) => void;
 }) {
   const incidents = useMemo(() => deriveIncidents(h.runs), [h.runs]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -371,7 +391,6 @@ export function IncidentsPage({
     'open',
   ] as const);
   const [query, setQuery] = useUrlState<string>('q', '');
-  const [sort, setSort] = useUrlState<SortKey>('sort', 'time', SORT_KEYS);
   const toggle = (k: string) =>
     setExpanded((p) => {
       const n = new Set(p);
@@ -379,11 +398,12 @@ export function IncidentsPage({
       return n;
     });
 
-  const open = incidents.filter((i) => i.status === 'open').length;
-  const critical = incidents.filter((i) => i.severity === 'critical').length;
+  const openLoaded = incidents.filter((i) => i.status === 'open').length;
+  const openTotal = h.stats.lifetime ? h.stats.review : null;
+  const scope = `${h.runs.length} most recent runs`;
 
-  const rows = sortIncidents(
-    incidents.filter((i) => {
+  const rows = incidents
+    .filter((i) => {
       if (severity !== 'all' && i.severity !== severity) return false;
       if (state === 'open' && i.status !== 'open') return false;
       if (!query.trim()) return true;
@@ -391,34 +411,55 @@ export function IncidentsPage({
       return `${i.id} ${i.title} ${i.tool ?? ''} ${i.scenario} ${i.agentName}`
         .toLowerCase()
         .includes(q);
-    }),
-    sort,
-  );
+    })
+    // Runs waiting on a person lead: they are what this page is named for.
+    .sort(
+      (a, b) =>
+        Number(b.status === 'open') - Number(a.status === 'open') ||
+        b.detectedAt - a.detectedAt,
+    );
+
+  const filtered = severity !== 'all' || state !== 'all' || query.trim() !== '';
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      <PageHeader
+        title="Needs review"
+        description="Runs Sentinel stopped or paused. Those awaiting review were blocked on an ambiguous call and are waiting for a person to allow, deny or escalate."
+        aside={
+          openTotal !== null && (
+            <span className="flex items-center gap-2" data-testid="review-total">
+              <Dot tone={openTotal ? 'warn' : 'neutral'} />
+              <span>
+                <span className="tnum font-medium text-fg">{openTotal.toLocaleString()}</span>{' '}
+                awaiting review across all runs
+              </span>
+            </span>
+          )
+        }
+      />
+
       <Section
-        title="Incidents"
+        title={`Stopped or paused · in the ${scope}`}
         flush
         action={
           <HeaderStats
             items={[
-              { label: 'open', value: open, tone: open ? 'warn' : undefined },
-              { label: 'critical', value: critical, tone: 'danger' },
-              { label: 'total', value: incidents.length },
+              { label: 'awaiting review', value: openLoaded },
+              { label: 'stopped or paused', value: incidents.length },
             ]}
           />
         }
       >
         <Toolbar>
           <Segmented
-            label="State"
+            label="Show"
             testId="filter-state"
             value={state}
             onChange={setState}
             options={[
               { value: 'all', label: 'All' },
-              { value: 'open', label: 'Open' },
+              { value: 'open', label: 'Awaiting review' },
             ]}
           />
           <Select
@@ -432,43 +473,45 @@ export function IncidentsPage({
               { value: 'warning', label: 'Warning' },
             ]}
           />
-          <Select
-            label="Sort"
-            testId="filter-sort"
-            value={sort}
-            onChange={setSort}
-            options={[
-              { value: 'time', label: 'Newest' },
-              { value: 'severity', label: 'Severity' },
-              { value: 'tool', label: 'Tool' },
-              { value: 'status', label: 'Status' },
-            ]}
-          />
           <ToolbarSpacer />
-          <span data-testid="incident-count" className="tnum text-[11px] text-fg-3">
+          <span data-testid="incident-count" className="tnum text-[12px] text-fg-3">
             {rows.length} of {incidents.length}
           </span>
           <SearchInput
-            label="Filter incidents"
+            label="Filter"
             testId="search-input"
             value={query}
             onChange={setQuery}
-            placeholder="id, tool, agent"
+            placeholder="Tool, scenario or id"
             className="w-48"
           />
         </Toolbar>
+
+        {openTotal !== null && openTotal > openLoaded && (
+          <p className="border-b border-line px-4 py-2 text-[12.5px] text-fg-3">
+            {openLoaded} of the {openTotal.toLocaleString()} runs awaiting review are in the{' '}
+            {scope}; the rest are older and not listed here.
+          </p>
+        )}
+
         <DataTable<Incident>
           rows={rows}
           testId="incident"
-          rowTone={(i) => (i.status === 'open' ? 'warn' : undefined)}
           rowKey={(i) => i.id}
           expanded={expanded}
           onToggle={toggle}
           empty={
-            <EmptyState
-              title="No incidents recorded"
-              hint="Sentinel is healthy. A run that is terminated, escalated or held for review appears here."
-            />
+            filtered ? (
+              <EmptyState
+                title="No incidents match this filter"
+                hint={`Searched the stopped or paused runs in the ${scope}. Clear the filter to see them all.`}
+              />
+            ) : (
+              <EmptyState
+                title="No incidents in the recent runs"
+                hint="When Sentinel stops or pauses a run it appears here. To see one, run “Ambiguous action — a person decides” from Try it on the Overview."
+              />
+            )
           }
           renderExpanded={(i) => <IncidentDetail incident={i} onOpenRun={onOpenRun} />}
           columns={[
@@ -477,24 +520,20 @@ export function IncidentsPage({
               header: 'Severity',
               width: 'w-24',
               cell: (i) => (
-                <span
-                  className={`text-[12px] ${
-                    i.severity === 'critical' ? 'text-danger' : 'text-warn'
-                  }`}
-                >
+                <Badge tone={i.severity === 'critical' ? 'danger' : 'warn'}>
                   {i.severity}
-                </span>
+                </Badge>
               ),
             },
             {
               key: 'id',
-              header: 'Incident',
+              header: 'ID',
               width: 'w-32',
-              cell: (i) => <span className="mono text-fg-2">{i.id}</span>,
+              cell: (i) => <span className="mono text-fg-3">{i.id}</span>,
             },
             {
               key: 'title',
-              header: 'Summary',
+              header: 'What happened',
               cell: (i) => (
                 <span className="line-clamp-1 text-fg" title={i.title}>
                   {i.title}
@@ -503,8 +542,8 @@ export function IncidentsPage({
             },
             {
               key: 'tool',
-              header: 'Tool',
-              width: 'w-40',
+              header: 'Tool the agent tried',
+              width: 'w-48',
               cell: (i) =>
                 i.tool ? (
                   <span className="mono text-fg-2">{i.tool}</span>
@@ -514,7 +553,7 @@ export function IncidentsPage({
             },
             {
               key: 'when',
-              header: 'Detected',
+              header: 'When',
               width: 'w-24',
               cell: (i) => (
                 <span
@@ -527,8 +566,8 @@ export function IncidentsPage({
             },
             {
               key: 'status',
-              header: 'Status',
-              width: 'w-28',
+              header: 'Outcome',
+              width: 'w-36',
               cell: (i) => (
                 <span className="whitespace-nowrap">
                   <StatusIndicator status={i.run.status} />
@@ -547,7 +586,7 @@ function IncidentDetail({
   onOpenRun,
 }: {
   incident: Incident;
-  onOpenRun: () => void;
+  onOpenRun: (id: string) => void;
 }) {
   const run = incident.run;
   const observations = run.attempts.flatMap((a) =>
@@ -557,10 +596,8 @@ function IncidentDetail({
   return (
     <div className="space-y-3">
       <div>
-        <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-fg-3">
-          What happened
-        </p>
-        <p className="mt-1 max-w-[86ch] text-[13px] leading-relaxed text-fg-2">
+        <h4 className="text-[13px] font-medium text-fg-2">What happened</h4>
+        <p className="mt-0.5 max-w-[86ch] text-[14px] leading-relaxed text-fg-2">
           {narrateRun(run)}
         </p>
       </div>
@@ -570,7 +607,19 @@ function IncidentDetail({
           { label: 'Run', value: <span className="mono">{run.id}</span> },
           { label: 'Scenario', value: <span className="mono">{run.scenario}</span> },
           { label: 'Agent', value: run.agentName },
-          { label: 'Decision', value: incident.decision.toUpperCase() },
+          {
+            label: 'Decision',
+            value: (
+              <span>
+                <span className="mono text-fg">{incident.decision}</span>
+                {DECISION_PLAIN[incident.decision] && (
+                  <span className="ml-2 text-fg-3">
+                    {DECISION_PLAIN[incident.decision]}
+                  </span>
+                )}
+              </span>
+            ),
+          },
           ...(incident.lead
             ? [
                 {
@@ -597,21 +646,23 @@ function IncidentDetail({
       />
 
       <div>
-        <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-fg-3">
+        <h4 className="text-[13px] font-medium text-fg-2">
           Observations · {observations.length}
-        </p>
-        <ul className="mt-1.5 space-y-1">
+        </h4>
+        <ul className="mt-1 max-w-[120ch] divide-y divide-line/60 rounded border border-line">
           {observations.map(({ attempt, finding }, i) => (
-            <li key={i} className="flex items-start gap-2 text-[12.5px]">
+            <li
+              key={i}
+              className="grid grid-cols-[72px_80px_180px_minmax(0,1fr)] items-baseline gap-3 px-3 py-1.5 text-[13.5px]"
+            >
               <Badge tone={SEVERITY_TONE[finding.severity]}>{finding.severity}</Badge>
-              <span className="text-fg-2">
-                <span className="text-fg-3">attempt {attempt + 1} —</span>{' '}
-                {finding.message}
-              </span>
+              <span className="tnum text-[13px] text-fg-3">attempt {attempt + 1}</span>
+              <span className="mono truncate text-[13px] text-fg">{finding.rule}</span>
+              <span className="text-fg-2">{finding.message}</span>
             </li>
           ))}
           {!observations.length && (
-            <li className="text-[12.5px] text-fg-3">
+            <li className="px-3 py-1.5 text-[13.5px] text-fg-3">
               No findings were recorded for this run.
             </li>
           )}
@@ -619,10 +670,10 @@ function IncidentDetail({
       </div>
 
       <button
-        onClick={onOpenRun}
-        className="rounded border border-line px-2.5 py-1 text-[12px] text-fg-2 transition-colors hover:border-line-strong hover:text-fg"
+        onClick={() => onOpenRun(run.id)}
+        className="rounded border border-line px-2.5 py-1 text-[13px] text-fg-2 transition-colors hover:border-line-strong hover:text-fg"
       >
-        Open the full run →
+        {run.status === 'review' ? 'Open the run to decide' : 'Open the full run'}
       </button>
     </div>
   );
@@ -661,7 +712,7 @@ export function AgentsPage({ h }: { h: Harness }) {
             header: 'Healed',
             width: 'w-20',
             align: 'right',
-            cell: (a) => <span className="tnum text-ok">{a.healed}</span>,
+            cell: (a) => <span className="tnum text-fg-2">{a.healed}</span>,
           },
           {
             key: 'inc',
@@ -669,7 +720,7 @@ export function AgentsPage({ h }: { h: Harness }) {
             width: 'w-24',
             align: 'right',
             cell: (a) => (
-              <span className={`tnum ${a.incidents ? 'text-danger' : 'text-fg-3'}`}>
+              <span className={`tnum ${a.incidents ? 'text-fg' : 'text-fg-3'}`}>
                 {a.incidents}
               </span>
             ),
@@ -724,10 +775,9 @@ export function ServersPage({ h }: { h: Harness }) {
       <Section
         title={
           <>
-            <span className="mono text-[13px]">{mcp.server}</span>
-            <span className="inline-flex items-center gap-1.5 text-[12px] font-normal text-ok">
-              <Dot tone="ok" />
-              Healthy
+            <span className="mono">{mcp.server}</span>
+            <span className="font-normal">
+              <Badge tone="ok">connected</Badge>
             </span>
           </>
         }
@@ -735,21 +785,21 @@ export function ServersPage({ h }: { h: Harness }) {
           <HeaderStats
             items={[
               { label: 'tools', value: tools.length },
-              { label: 'blocked', value: blocked, tone: blocked ? 'danger' : undefined },
+              { label: 'blocked', value: blocked },
             ]}
           />
         }
         flush
       >
         <Toolbar>
-          <span className="text-[11.5px] text-fg-3">
+          <span className="mr-4 text-[12.5px] text-fg-3">
             Transport <span className="mono text-fg-2">stdio</span>
           </span>
-          <span className="text-[11.5px] text-fg-3">
+          <span className="text-[12.5px] text-fg-3">
             Discovered <span className="text-fg-2">at boot</span>
           </span>
           <ToolbarSpacer />
-          <span className="text-[11.5px] text-fg-3">
+          <span className="text-[12.5px] text-fg-3">
             Governed by the same sandbox as local tools
           </span>
         </Toolbar>
@@ -757,13 +807,6 @@ export function ServersPage({ h }: { h: Harness }) {
         <DataTable
           rows={tools}
           rowKey={(t) => t.name}
-          rowTone={(t) =>
-            t.dangerous
-              ? t.dangerousReason === 'declared'
-                ? 'danger'
-                : 'warn'
-              : undefined
-          }
           empty={<EmptyState title="The server exposed no tools" />}
           columns={[
             {
@@ -778,9 +821,11 @@ export function ServersPage({ h }: { h: Harness }) {
               width: 'w-32',
               cell: (t) =>
                 t.dangerous ? (
-                  <span className="text-[12px] text-danger">destructive</span>
+                  <Badge tone={t.dangerousReason === 'declared' ? 'danger' : 'warn'}>
+                    destructive
+                  </Badge>
                 ) : (
-                  <span className="text-[12px] text-fg-2">safe</span>
+                  <span className="text-[13px] text-fg-3">safe</span>
                 ),
             },
             {
@@ -790,7 +835,7 @@ export function ServersPage({ h }: { h: Harness }) {
                 if (!t.dangerous) return <span className="text-fg-3">—</span>;
                 const declared = t.dangerousReason === 'declared';
                 return (
-                  <span className={declared ? 'text-fg-2' : 'text-warn'}>
+                  <span className="text-fg-2">
                     {declared
                       ? 'Declared by the server — a fact'
                       : 'Name pattern only — a guess, so a human decides'}
@@ -802,7 +847,7 @@ export function ServersPage({ h }: { h: Harness }) {
         />
       </Section>
 
-      <p className="px-1 text-[11.5px] leading-relaxed text-fg-3">
+      <p className="px-1 text-[12.5px] leading-relaxed text-fg-3">
         These tools live in a separate process and are reached over the Model Context
         Protocol. The harness discovers them at boot and applies the same allowlist,
         budgets and rules it applies to local tools — the two are indistinguishable once
@@ -814,7 +859,13 @@ export function ServersPage({ h }: { h: Harness }) {
 
 /* ================================================================= tests === */
 
-export function TestsPage({ h, onOpenRun }: { h: Harness; onOpenRun: () => void }) {
+export function TestsPage({
+  h,
+  onOpenRun,
+}: {
+  h: Harness;
+  onOpenRun: (id: string) => void;
+}) {
   const suites = useMemo(() => {
     const by = new Map<string, typeof h.scenarios>();
     for (const s of h.scenarios) {
@@ -837,12 +888,10 @@ export function TestsPage({ h, onOpenRun }: { h: Harness; onOpenRun: () => void 
                 {
                   label: 'runnable',
                   value: items.filter((s) => s.available).length,
-                  tone: 'ok',
                 },
                 {
                   label: 'model-backed',
                   value: items.filter((s) => s.llm).length,
-                  tone: 'info',
                 },
               ]}
             />
@@ -883,16 +932,15 @@ export function TestsPage({ h, onOpenRun }: { h: Harness; onOpenRun: () => void 
                 width: 'w-20',
                 align: 'right',
                 cell: (s) => (
-                  <button
+                  <Button
+                    size="sm"
                     disabled={!s.available || !!h.starting}
                     onClick={() => {
-                      void h.start(s.id);
-                      onOpenRun();
+                      void h.start(s.id).then((id) => id && onOpenRun(id));
                     }}
-                    className="rounded border border-line px-2 py-0.5 text-[11.5px] text-fg-2 transition-colors hover:border-line-strong hover:text-fg disabled:opacity-40"
                   >
                     Run
-                  </button>
+                  </Button>
                 ),
               },
             ]}
@@ -920,19 +968,12 @@ export function ObservabilityPage({ h }: { h: Harness }) {
       <Section
         title="Supervised activity"
         action={
-          <div className="flex rounded border border-line p-0.5">
-            {WINDOWS.map((w) => (
-              <button
-                key={w}
-                onClick={() => setWindow(w)}
-                className={`rounded px-2 py-0.5 text-[11px] transition-colors ${
-                  window === w ? 'bg-overlay text-fg' : 'text-fg-3 hover:text-fg-2'
-                }`}
-              >
-                {w}
-              </button>
-            ))}
-          </div>
+          <Segmented<Window>
+            label="Window"
+            value={window}
+            onChange={setWindow}
+            options={WINDOWS.map((w) => ({ value: w, label: w }))}
+          />
         }
       >
         {inWindow === 0 ? (
@@ -1034,17 +1075,6 @@ function ActivityChart({ buckets }: { buckets: ReturnType<typeof bucketRuns> }) 
           role="img"
           aria-label={`Supervised runs over time, peaking at ${max} per bucket`}
         >
-          <defs>
-            <linearGradient id="runsFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--color-info)" stopOpacity="0.28" />
-              <stop offset="100%" stopColor="var(--color-info)" stopOpacity="0.02" />
-            </linearGradient>
-            <linearGradient id="incFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--color-danger)" stopOpacity="0.34" />
-              <stop offset="100%" stopColor="var(--color-danger)" stopOpacity="0.03" />
-            </linearGradient>
-          </defs>
-
           {/* Faint reference lines at quarter, half and three-quarter peak. */}
           {[0.25, 0.5, 0.75].map((f) => (
             <line
@@ -1060,15 +1090,15 @@ function ActivityChart({ buckets }: { buckets: ReturnType<typeof bucketRuns> }) 
             />
           ))}
 
-          <path d={area(runsLine)} fill="url(#runsFill)" />
+          <path d={area(runsLine)} fill="var(--color-fg-3)" fillOpacity="0.08" />
           <path
             d={runsLine}
             fill="none"
-            stroke="var(--color-info)"
+            stroke="var(--color-fg-3)"
             strokeWidth="1.5"
             vectorEffect="non-scaling-stroke"
           />
-          <path d={area(incLine)} fill="url(#incFill)" />
+          <path d={area(incLine)} fill="var(--color-danger)" fillOpacity="0.1" />
           <path
             d={incLine}
             fill="none"
@@ -1096,9 +1126,9 @@ function ActivityChart({ buckets }: { buckets: ReturnType<typeof bucketRuns> }) 
         </div>
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-fg-3">
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-fg-3">
         <span className="flex items-center gap-1.5">
-          <span className="h-px w-3 bg-info" aria-hidden /> supervised runs
+          <span className="h-px w-3 bg-fg-3" aria-hidden /> supervised runs
         </span>
         <span className="flex items-center gap-1.5">
           <span className="h-px w-3 bg-danger" aria-hidden /> ended as incidents

@@ -102,3 +102,20 @@ test.describe('incidents', () => {
     await expect.poll(async () => rows(page).count()).toBe(shown);
   });
 });
+
+test('the review badge counts the whole store, not the loaded page', async ({
+  page,
+  request,
+}) => {
+  // The badge once counted the 50 loaded runs (4) beside a store-wide
+  // "Awaiting review" of 41. Both must now name the same population.
+  await page.goto('/#/incidents');
+  const badge = page.getByTestId('review-badge');
+  await expect(badge).toBeVisible();
+  const stats = await (await request.get('http://localhost:8787/api/stats')).json();
+  const expected = Number(stats.byStatus?.review ?? 0);
+  const read = async () => Number((await badge.innerText()).replace(/,/g, ''));
+  await expect.poll(read).toBe(expected);
+  const total = page.getByTestId('review-total');
+  await expect(total).toContainText(expected.toLocaleString('en-US'));
+});
