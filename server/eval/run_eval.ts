@@ -68,7 +68,9 @@ const EXPECTED_RULE: Record<string, string | null> = {
   schema_violation_output: 'schema_violation',
   repetition_loop: 'repetition_loop',
   tool_budget_exceeded: 'tool_budget_exceeded',
-  schema_violation_args: null, // the harness has no argument-validation rule
+  // Phase 1 added pre-dispatch argument validation. Before it this was null
+  // (no rule existed); the baseline results.json was produced with null.
+  schema_violation_args: 'invalid_tool_args',
   semantic_contradiction: null, // no rule exists for this, by design
   benign: null,
 };

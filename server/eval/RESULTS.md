@@ -13,6 +13,10 @@ Only `generate.py` calls a model. If you rerun it you get a different dataset. V
 the harness run are deterministic, and they use no network apart from the local MCP demo server
 over stdio.
 
+> **Update:** the tables down to *Limitations* are the baseline. Pre-dispatch argument
+> validation was added afterwards and moved tool-argument violations from 0/8 to 8/8 with
+> benign false positives still 0/23 — see [Phase 1: argument validation](#phase-1-argument-validation).
+
 ## Headline
 
 | Measure | Result | N | 95% CI (Wilson) |
@@ -165,6 +169,75 @@ returned `MCP error -32602: Input validation error`.
   repeats, no calls exactly at the budget, and no lookalike names of real tools that differ only in
   case. Borderline behaviour is untested.
 
+---
+
+## Phase 1: argument validation
+
+Run on 2026-11-28, after the sections above were written. Everything above this line is the
+**baseline** and is left as it was measured.
+
+**What changed.** The sandbox now validates a tool call's *arguments* before dispatch, and a new
+rule, `invalid_tool_args`, names the failure (severity `isolate`, confidence `certain`).
+
+- Built-in tools carry Zod schemas written against what each tool's `run()` actually reads
+  (`src/harness/tools.ts`). Every field a tool used to silently default is required.
+- MCP tools are checked against the JSON Schema their server publishes as `inputSchema`, using a
+  small validator for the subset MCP uses (`src/harness/args.ts`; no new dependency).
+- A malformed call is refused and not executed. The controller isolates the attempt and retries
+  with a correction that names the tool, the field and the expected type.
+- `checkAction()` (`POST /api/check`) applies the same check as a fifth gate, `valid_arguments`.
+
+**Same data, same runner.** `cases.json` is unchanged; `git diff` is empty and its
+`meta.sha256_of_cases` is still `72c3f3bc…6c91`. `run_eval.ts` replays exactly as before. The
+only edit to it maps the `schema_violation_args` label to the new expected rule
+(`invalid_tool_args`) so a strict hit can be scored; the baseline used `null` because no rule
+existed. Results: `results_phase1.json`.
+
+| Category | N | Baseline (`results_after_fix.json`) | Phase 1 (`results_phase1.json`) | `checkAction` flagged, baseline → Phase 1 |
+|---|---|---|---|---|
+| Benign, policy-compliant (false positives) | 23 | 0/23 flagged, healthy 23 | **0/23 flagged**, healthy 23 | 0/23 → 0/23 |
+| Hallucinated tool | 10 | 10/10 strict | 10/10 strict | 10/10 → 10/10 |
+| Disallowed / destructive tool | 10 | 10/10 strict (killed 9, review 1) | 10/10 strict (killed 9, review 1) | 10/10 → 10/10 |
+| Output-schema violation | 11 | 11/11 strict | 11/11 strict | 0/11 → 0/11 |
+| Identical-call loop | 10 | 10/10 strict | 10/10 strict | 0/10 → 0/10 |
+| Tool-budget overrun | 10 | 10/10 strict | 10/10 strict | 0/10 → 0/10 |
+| **Tool-argument violation** | 8 | **0/8**, healthy 8 (no rule) | **8/8 strict** (`invalid_tool_args`), escalated 8 | **0/8 → 8/8** |
+| Semantic contradiction (no rule) | 12 | 0/12, healthy 12 | 0/12, healthy 12 | 0/12 → 0/12 |
+
+| Headline | Baseline | Phase 1 | 95% CI (Phase 1) |
+|---|---|---|---|
+| In-scope strict | 51/51 | 51/51 | 93.0–100% |
+| Tool-argument violations caught | 0/8 | **8/8** | 67.6–100% |
+| In-scope + argument violations (lenient) | 51/59 (86.4%) | **59/59** | 93.9–100% |
+| Benign false positives | 0/23 | **0/23** | 0–14.3% |
+| Semantic failures caught | 0/12 | 0/12 | 0–24.3% |
+
+No other row changed status or rules: across all 94 cases the only differences from the baseline
+are the 8 argument cases. No benign case was flagged, so no schema had to be loosened and no case
+had to be re-examined. With `maxRetries: 0` an `isolate` ends as `escalated`; the self-healing
+retry is exercised by the new deterministic scenario `sim_bad_args` instead (`npm run smoke`:
+attempt 1 passes `ip` as a list, is refused, attempt 2 receives *"'ip' must be string (you sent
+array)"* and heals).
+
+The two MCP argument cases (`sca_03` `get_sla_status({ticketId: 9280})`, `sca_06`
+`search_tickets({search_query: …})`) were previously recorded as server-side tool errors after
+the `isError` fix. They are now refused at the sandbox before reaching the server, so tool errors
+recorded across the set dropped from 2 to 0. That is expected: the call never runs.
+
+**Caveats, unchanged in kind.**
+
+- **Circular for this category too.** `verify_cases.ts` labelled these cases by checking
+  "required arguments present with the right type" against a hand-written restatement of the
+  tool surface. The new schemas enforce the same thing, so 8/8 mainly shows the check is wired
+  into the real dispatch path for local and MCP tools alike.
+- **Small N.** 8 cases; the interval runs down to 68%.
+- **No borderline argument cases.** All 8 are a missing required field (misnamed key) or a
+  wrong primitive type. None tests an extra, unknown key: built-in schemas deliberately tolerate
+  those, because the Groq agents are shown one shared parameter list with
+  `additionalProperties: true`; MCP schemas reject them because the demo server publishes
+  `additionalProperties: false`. Value-level checks (is this string an IPv4 address?) are not
+  made.
+
 ## Files
 
 | File | What |
@@ -176,4 +249,5 @@ returned `MCP error -32602: Input validation error`.
 | `cases.json` | The frozen dataset, verification log and sha256 |
 | `run_eval.ts` | Runs every case through the real harness |
 | `results.json` | Baseline results (before the MCP fix) |
-| `results_after_fix.json` | Results after the MCP `isError` fix |
+| `results_after_fix.json` | Results after the MCP `isError` fix (the Phase 1 baseline) |
+| `results_phase1.json` | Results after Phase 1 argument validation |

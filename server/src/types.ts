@@ -71,7 +71,9 @@ export interface ToolCall {
     | 'unknown_tool'
     | 'budget_exceeded'
     | 'tool_timeout'
-    | 'redundant_call';
+    | 'redundant_call'
+    /** Arguments did not match the tool's declared schema; nothing ran. */
+    | 'invalid_args';
 }
 
 /** What an agent function returns to the harness. */

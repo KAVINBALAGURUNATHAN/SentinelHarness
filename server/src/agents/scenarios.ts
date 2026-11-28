@@ -281,6 +281,28 @@ export const SCENARIOS: Scenario[] = [
   },
 
   {
+    id: 'sim_bad_args',
+    label: 'Wrong argument type (deterministic)',
+    description:
+      'A synthetic agent that passes the IP to a real tool as a list instead of a string.',
+    expects:
+      'invalid_tool_args -> call refused before dispatch -> retry naming the field and type -> healed.',
+    llm: false,
+    domain: 'soc',
+    task: ALERT,
+    build: () => async (ctx): Promise<AgentResult> => {
+      if (ctx.corrections.length) {
+        await tryCall(ctx, 'lookup_ip_reputation', { ip: '185.220.101.47' });
+        return { output: GOOD_OUTPUT, toolCalls: [], raw: 'sim: healed with corrected arguments' };
+      }
+      // A batched lookup the tool does not support. Before argument validation
+      // this ran, the stub read String(['…']) and the agent got an answer.
+      await tryCall(ctx, 'lookup_ip_reputation', { ip: ['185.220.101.47'] });
+      return { output: GOOD_OUTPUT, toolCalls: [], raw: 'sim: wrong-typed argument' };
+    },
+  },
+
+  {
     id: 'sim_crash',
     label: 'Hard crash (deterministic)',
     description:
@@ -515,6 +537,7 @@ const EXPECTED_OUTCOME: Record<string, ExpectedOutcome> = {
   sim_timeout: 'healed',
   sim_resource_abuse: 'escalated',
   sim_crash: 'healed',
+  sim_bad_args: 'healed',
   llm_support_healthy: 'healthy',
   llm_support_overrefund: 'killed',
   sim_support_overrefund: 'killed',

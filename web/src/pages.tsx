@@ -25,7 +25,7 @@ import {
   ms,
   shortId,
 } from './components/ui';
-import { INTERVENTION_PLAIN, narrateRun } from './explain';
+import { INTERVENTION_PLAIN, RULE_PLAIN, narrateRun } from './explain';
 import type { Harness } from './useHarness';
 import type {
   Intervention,
@@ -1169,6 +1169,46 @@ export function PolicyPage({ h }: { h: Harness }) {
             </p>
           </FieldRow>
         </PolicyGroup>
+
+        {view.tools.some((t) => t.args) && (
+          <PolicyGroup title="Argument validation">
+            <FieldRow
+              label="Tool arguments"
+              hint="Checked before dispatch. A call with a missing field or the wrong type is refused and retried with the field named"
+              note={
+                <p className="mt-1.5 text-[12.5px] leading-snug text-fg-3">
+                  <span className="mono text-fg-2">invalid_tool_args</span>{' '}
+                  {RULE_PLAIN.invalid_tool_args}
+                </p>
+              }
+            >
+              <ul className="overflow-hidden rounded border border-line">
+                {view.tools
+                  .filter((t) => t.args)
+                  .map((t) => (
+                    <li
+                      key={t.name}
+                      className="-mb-px flex min-h-8 flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-line/60 px-2.5 py-1"
+                    >
+                      <span className="mono w-48 shrink-0 truncate text-[13px] text-fg-2">
+                        {t.name}
+                      </span>
+                      <span className="mono min-w-0 flex-1 text-[12.5px] text-fg-3">
+                        {t.args!.length
+                          ? t.args!
+                              .map((a) => `${a.name}${a.required ? '' : '?'}: ${a.type}`)
+                              .join(', ')
+                          : 'no arguments'}
+                      </span>
+                      {t.source === 'mcp' && (
+                        <span className="text-[12px] text-fg-3">MCP schema</span>
+                      )}
+                    </li>
+                  ))}
+              </ul>
+            </FieldRow>
+          </PolicyGroup>
+        )}
 
         <PolicyGroup title="Budgets and retries">
           <NumField

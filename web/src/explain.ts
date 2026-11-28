@@ -24,6 +24,8 @@ export const RULE_PLAIN: Record<string, string> = {
     'The agent burned more model tokens than this task is worth — real money, before it even answered.',
   output_size_abuse: 'The agent returned far more data than allowed.',
   schema_violation: "The agent's answer did not match the required format.",
+  invalid_tool_args:
+    'The agent called a real tool with arguments it does not accept — a missing field or the wrong type — so the call was refused before it ran.',
   unsupported_confidence:
     'The agent claimed high confidence without gathering any evidence.',
   execution_error: 'The agent crashed part-way through.',
@@ -92,6 +94,11 @@ function describeProblem(run: Run): { text: string; blocked?: ToolCall } {
       return { text: 'burned through far more tool calls than allowed' };
     case 'schema_violation':
       return { text: 'answered in the wrong format' };
+    case 'invalid_tool_args':
+      return {
+        text: `called ${blocked?.name ?? 'a tool'} with arguments it does not accept`,
+        blocked,
+      };
     case 'execution_error':
       return { text: 'crashed part-way through' };
     default:

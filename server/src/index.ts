@@ -21,6 +21,7 @@ import {
 } from './harness/policy.js';
 import { checkAction } from './harness/check.js';
 import { TOOLS } from './harness/tools.js';
+import { describeArgs } from './harness/args.js';
 import { activeBridge, initMcp } from './mcp/bridge.js';
 import {
   type ReviewDecision,
@@ -93,6 +94,8 @@ app.get('/api/tools', (_req, res) =>
       // including the one the server explicitly declares.
       dangerousReason: t.dangerousReason,
       source: t.description.startsWith('[MCP]') ? 'mcp' : 'local',
+      // What the sandbox validates the call's arguments against.
+      args: describeArgs(t),
     })),
   ),
 );
@@ -253,6 +256,7 @@ app.get('/api/policy', (_req, res) => {
       dangerous: !!t.dangerous,
       dangerousReason: t.dangerousReason,
       source: t.description.startsWith('[MCP]') ? 'mcp' : 'local',
+      args: describeArgs(t),
     })),
   });
 });

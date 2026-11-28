@@ -80,7 +80,9 @@ it shows supervision happening. Everything else needs an argument. Respect
 
 ## Verifying changes
 
-- `cd server && npm run smoke` — all 17 scenarios, deterministic, no network.
+- `cd server && npm run smoke` — 18 scenarios. The 12 `sim_*` are deterministic
+  and offline. smoke loads `.env`, so the 6 `llm_*` run and spend Groq tokens
+  whenever a key is present — prefix `GROQ_API_KEY=` to skip them.
 - `npm run verify:store` — store contract, SQLite and the JSONL fallback.
 - `npm run verify:llm` — costs real tokens; one round of six scenarios is
   ~53k against a ~100k/day free tier. Rehearse on `sim_*`.

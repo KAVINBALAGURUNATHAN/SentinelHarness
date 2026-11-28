@@ -60,6 +60,7 @@ const BLOCK_REASON: Record<string, string> = {
   budget_exceeded: 'Tool-call budget already spent',
   tool_timeout: 'Exceeded the per-call timeout',
   redundant_call: 'Identical call already made this attempt',
+  invalid_args: 'Arguments did not match the tool schema',
 };
 
 /** Gloss for the run-level decision identifier shown in incident detail. */

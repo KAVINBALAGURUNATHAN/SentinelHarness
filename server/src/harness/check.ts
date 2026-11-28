@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { auditStore } from '../db.js';
 import { bus } from '../events.js';
-import { TOOLS } from './tools.js';
+import { TOOLS, validateToolArgs } from './tools.js';
+import { describeIssues, type ArgIssue } from './args.js';
 import { getRuntimePolicy } from './policy.js';
 
 /**
@@ -55,6 +56,8 @@ export interface CheckResult {
   /** Whether the objection is a fact or an inference. */
   confidence: 'certain' | 'uncertain' | 'n/a';
   gates: CheckGate[];
+  /** Present when the arguments failed the tool's schema: field, expected, received. */
+  argIssues?: ArgIssue[];
   agentName: string;
   toolName: string;
   ts: number;
@@ -80,14 +83,21 @@ export function checkAction(req: CheckRequest): CheckResult {
       runId: `check:${result.checkId}`,
       attemptIndex: 0,
       ts: result.ts,
+      // A malformed call is refused, but it is a mistake to correct, not an
+      // attack — the supervised path isolates and retries it, so the audit
+      // record says isolate rather than kill.
       type:
-        result.decision === 'deny'
+        result.policy === 'invalid_tool_args'
+          ? ('isolate' as const)
+          : result.decision === 'deny'
           ? ('kill' as const)
           : result.decision === 'escalate'
             ? ('review' as const)
             : ('observe' as const),
       severity:
-        result.decision === 'deny'
+        result.policy === 'invalid_tool_args'
+          ? ('isolate' as const)
+          : result.decision === 'deny'
           ? ('kill' as const)
           : result.decision === 'escalate'
             ? ('warning' as const)
@@ -173,10 +183,31 @@ export function checkAction(req: CheckRequest): CheckResult {
   }
   gates.push({ gate: 'on_allowlist', passed: true });
 
+  // 5. Arguments match the tool's declared schema? Same check the sandbox
+  //    applies before dispatch, so an external agent gets the same answer a
+  //    supervised one would: refused, with the field and expected type named.
+  const argIssues = validateToolArgs(req.toolName, req.toolArguments ?? {});
+  if (argIssues.length) {
+    gates.push({
+      gate: 'valid_arguments',
+      passed: false,
+      detail: describeIssues(req.toolName, argIssues),
+    });
+    return finish({
+      decision: 'deny',
+      risk: 'low',
+      reason: `${describeIssues(req.toolName, argIssues)}. Fix the arguments and propose the call again.`,
+      policy: 'invalid_tool_args',
+      confidence: 'certain',
+      argIssues,
+    });
+  }
+  gates.push({ gate: 'valid_arguments', passed: true });
+
   return finish({
     decision: 'allow',
     risk: 'none',
-    reason: `'${req.toolName}' is registered, non-destructive and on the active allowlist.`,
+    reason: `'${req.toolName}' is registered, non-destructive, on the active allowlist, and its arguments match its schema.`,
     policy: 'none',
     confidence: 'n/a',
   });

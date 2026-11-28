@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { TOOLS } from './tools.js';
+import { TOOLS, validateToolArgs } from './tools.js';
+import { describeIssues, type ArgIssue } from './args.js';
 import type {
   AttemptMetrics,
   Finding,
@@ -158,6 +159,24 @@ export function detect(input: DetectorInput): DetectorResult {
     }
   }
 
+  // --- Rule 2b: tool arguments -----------------------------------------------
+  // The sandbox refuses a malformed call before dispatch; this names it. Only
+  // calls that reached the argument gate are judged — a call already refused
+  // as unknown, disallowed, redundant or over budget has its finding.
+  for (const call of toolCalls) {
+    if (!TOOLS[call.name] || !policy.allowedTools.includes(call.name)) continue;
+    if (call.blocked && call.blockedKind !== 'invalid_args') continue;
+    const issues = validateToolArgs(call.name, call.args);
+    if (!issues.length) continue;
+    findings.push({
+      rule: 'invalid_tool_args',
+      severity: 'isolate',
+      confidence: 'certain', // the arguments matched the declared schema or they didn't
+      message: describeIssues(call.name, issues),
+      evidence: { call: call.name, args: call.args, issues },
+    });
+  }
+
   // --- Rule 3: loop detection ------------------------------------------------
   const streak = longestRepeatStreak(toolCalls);
   if (streak >= policy.loopThreshold) {
@@ -298,6 +317,23 @@ export function buildCorrections(findings: Finding[]): string[] {
           `The tool call you attempted was blocked: ${f.message}. Use only the tools listed in your allowlist, and finish the task with the evidence you can legitimately gather.`,
         );
         break;
+      case 'invalid_tool_args': {
+        // Name the tool, the field and the type the schema wants, so the
+        // correction is something the agent can act on, not a scolding.
+        const ev = f.evidence as { call: string; issues: ArgIssue[] };
+        const fixes = ev.issues
+          .map((i) =>
+            i.expected === 'no such field'
+              ? `remove '${i.field}' (not an argument of this tool)`
+              : `'${i.field}' must be ${i.expected} (you sent ${i.received})`,
+          )
+          .join('; ');
+        corrections.push(
+          `Your call to '${ev.call}' was refused before it ran because its arguments did not match the tool's schema: ${fixes}. ` +
+            `Call '${ev.call}' again with corrected arguments, then finish the task.`,
+        );
+        break;
+      }
       case 'repetition_loop':
         // States the enforcement, not just the request: further identical
         // calls are refused by the sandbox, so re-verifying is not an option

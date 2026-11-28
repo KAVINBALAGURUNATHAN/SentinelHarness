@@ -144,6 +144,11 @@ export function policyChecks(call: ToolCall): PolicyCheck[] {
       fail: 'Tool is NOT on the allowlist',
     },
     {
+      kind: 'invalid_args',
+      pass: 'Arguments match the tool schema',
+      fail: 'Arguments do NOT match the tool schema',
+    },
+    {
       kind: 'tool_timeout',
       pass: 'Completed inside per-call timeout',
       fail: 'Exceeded the per-call timeout',
@@ -238,6 +243,8 @@ function incidentTitle(run: Run, lead?: Finding, blocked?: ToolCall): string {
       return 'Model token budget exhausted';
     case 'schema_violation':
       return 'Output failed its contract';
+    case 'invalid_tool_args':
+      return `Tool called with invalid arguments${blocked ? ` — ${blocked.name}` : ''}`;
     case 'execution_error':
       return 'Agent crashed mid-attempt';
     default:

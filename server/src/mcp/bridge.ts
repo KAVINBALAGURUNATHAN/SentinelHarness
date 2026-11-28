@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { TOOLS, type ToolDef } from '../harness/tools.js';
+import type { JsonSchema } from '../harness/args.js';
 
 /**
  * MCP bridge.
@@ -90,6 +91,10 @@ export async function connectMcpServer(opts?: {
         description: `[MCP] ${description}`,
         dangerous,
         dangerousReason: declared ? 'declared' : inferred ? 'inferred' : undefined,
+        // The server's own statement of what the tool accepts. The sandbox
+        // checks it before dispatch, so a malformed call is refused at the
+        // boundary — with the field named — instead of reaching the server.
+        inputSchema: tool.inputSchema as JsonSchema,
         run: async (toolArgs) => {
           const result = await client.callTool({
             name: tool.name,

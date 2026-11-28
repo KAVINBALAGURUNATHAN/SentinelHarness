@@ -38,7 +38,8 @@ export interface ToolCall {
     | 'unknown_tool'
     | 'budget_exceeded'
     | 'tool_timeout'
-    | 'redundant_call';
+    | 'redundant_call'
+    | 'invalid_args';
 }
 
 export interface Finding {
@@ -158,6 +159,14 @@ export interface ToolInfo {
   dangerous: boolean;
   dangerousReason?: 'declared' | 'inferred';
   source: 'local' | 'mcp';
+  /** Arguments the sandbox validates calls against. Absent if the tool declares none. */
+  args?: ToolArg[];
+}
+
+export interface ToolArg {
+  name: string;
+  type: string;
+  required: boolean;
 }
 
 export interface PolicyValues {
@@ -183,6 +192,7 @@ export interface PolicyView {
     dangerous: boolean;
     dangerousReason?: 'declared' | 'inferred';
     source: 'local' | 'mcp';
+    args?: ToolArg[];
   }[];
 }
 

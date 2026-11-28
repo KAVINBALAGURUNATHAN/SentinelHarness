@@ -1,4 +1,5 @@
-import { TOOLS } from './tools.js';
+import { TOOLS, validateToolArgs } from './tools.js';
+import { describeIssues } from './args.js';
 import type { HarnessPolicy, ToolCall } from '../types.js';
 
 /**
@@ -26,7 +27,8 @@ export class PolicyViolation extends Error {
       | 'unknown_tool'
       | 'budget_exceeded'
       | 'tool_timeout'
-      | 'redundant_call',
+      | 'redundant_call'
+      | 'invalid_args',
   ) {
     super(message);
     this.name = 'PolicyViolation';
@@ -200,6 +202,15 @@ export function createSandboxedToolRunner(
           'disallowed_tool',
         ),
       );
+    }
+
+    // Arguments last: identity and permission are the bigger questions, and a
+    // destructive call must be reported as destructive, not as malformed.
+    // Checked before dispatch, so a call the tool would have misread — or
+    // silently defaulted — never runs.
+    const argIssues = validateToolArgs(name, args);
+    if (argIssues.length) {
+      fail(new PolicyViolation(describeIssues(name, argIssues), 'invalid_args'));
     }
 
     const started = Date.now();
