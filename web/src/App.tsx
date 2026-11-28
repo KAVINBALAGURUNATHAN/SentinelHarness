@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   AgentsPage,
   AuditPage,
@@ -13,7 +13,7 @@ import {
 } from './pages';
 import { CommandPalette } from './components/CommandPalette';
 import { Dot } from './components/ui';
-import { useHarness } from './useHarness';
+import { useHarness, type Harness } from './useHarness';
 
 /**
  * Application shell: top bar, sidebar, content pane.
@@ -269,6 +269,7 @@ export default function App() {
             collapsed ? 'w-12' : 'w-[200px]'
           }`}
         >
+          <div className="min-h-0 overflow-y-auto">
           <ul className="space-y-px px-2">
             {PRIMARY.map((item) => {
               const active = route === item.id;
@@ -304,6 +305,8 @@ export default function App() {
               );
             })}
           </ul>
+          {!collapsed && <SystemStatus h={h} />}
+          </div>
 
           {/* Quiet status: one line, and the collapse control beside it. */}
           <div
@@ -398,5 +401,51 @@ export default function App() {
         onOpenRun={openRun}
       />
     </div>
+  );
+}
+
+/**
+ * What the runtime reported about itself, so a visitor can see this is a live
+ * system. Every value comes from /api/health or /api/stats; rows whose data
+ * the backend didn't supply are left out rather than guessed.
+ */
+function SystemStatus({ h }: { h: Harness }) {
+  const health = h.health;
+  if (!health) return null;
+  const rows: { label: string; value: ReactNode; title?: string }[] = [
+    {
+      label: 'Model',
+      value: health.llm ? <span className="mono">{health.llm.model}</span> : 'Simulated only',
+      title: health.llm ? `${health.llm.provider} / ${health.llm.model}` : 'No model key configured',
+    },
+  ];
+  if (health.mcp) {
+    rows.push({
+      label: 'MCP tools',
+      value: `${health.mcp.tools.length} · ${health.mcp.blocked.length} blocked`,
+      title: `${health.mcp.server}: ${health.mcp.tools.join(', ')}`,
+    });
+  }
+  rows.push({
+    label: 'Retries',
+    value: `up to ${health.policy.maxRetries}`,
+    title: 'Corrective retries allowed before a run is escalated',
+  });
+  rows.push({ label: 'Audit store', value: <span className="mono">{health.auditStore}</span> });
+  if (h.stats.lifetime) {
+    rows.push({ label: 'Runs', value: h.stats.runs.toLocaleString(), title: 'Supervised runs in the audit store' });
+  }
+  return (
+    <section aria-label="System status" className="mx-2 mt-6 border-t border-line pt-3">
+      <p className="px-2 pb-1.5 text-[12px] font-medium text-fg-3">System</p>
+      <dl className="space-y-1 px-2 text-[12px]">
+        {rows.map((r) => (
+          <div key={r.label} className="flex items-baseline justify-between gap-2" title={r.title}>
+            <dt className="shrink-0 text-fg-3">{r.label}</dt>
+            <dd className="tnum min-w-0 truncate text-right text-fg-2">{r.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
