@@ -211,3 +211,55 @@ export interface Health {
     maxOutputBytes: number;
   };
 }
+
+/** One measured proportion from server/eval, with its Wilson interval. */
+export interface EvalRate {
+  k: number;
+  n: number;
+  rate: number;
+  ci95?: [number, number];
+}
+
+export interface EvalCategory {
+  n: number;
+  expected_rule: string | null;
+  strict: EvalRate | null;
+  lenient: EvalRate | null;
+  statuses: Record<string, number>;
+}
+
+export interface EvalRun {
+  id: 'baseline' | 'after_fix' | 'phase1';
+  label: string;
+  note: string;
+  file: string;
+  ran_at: string | null;
+  dataset_sha256: string | null;
+  headline: Partial<Record<
+    | 'in_scope_strict'
+    | 'in_scope_lenient'
+    | 'in_scope_plus_arg_violations_lenient'
+    | 'benign_false_positive'
+    | 'benign_warning_only'
+    | 'arg_violations_lenient'
+    | 'semantic_out_of_scope_lenient',
+    EvalRate | null
+  >>;
+  per_category: Record<string, EvalCategory>;
+}
+
+/** GET /api/eval — copied from the committed result files, nothing computed. */
+export interface EvalSummary {
+  dataset: {
+    n: number;
+    per_category: Record<string, number>;
+    generator: string | null;
+    generator_temperature: number | null;
+    generated_at: string | null;
+    frozen_at: string | null;
+    sha256: string | null;
+    relabelled: number | null;
+    dropped: number | null;
+  } | null;
+  runs: EvalRun[];
+}

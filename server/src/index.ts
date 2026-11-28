@@ -19,6 +19,7 @@ import {
   patchRuntimePolicy,
   resetRuntimePolicy,
 } from './harness/policy.js';
+import { EVAL_SUMMARY } from './eval.js';
 import { checkAction } from './harness/check.js';
 import { TOOLS } from './harness/tools.js';
 import { describeArgs } from './harness/args.js';
@@ -277,6 +278,14 @@ app.patch('/api/policy', (req, res) => {
 
 app.post('/api/policy/reset', (_req, res) => {
   res.json({ policy: resetRuntimePolicy(), modified: isModified() });
+});
+
+/**
+ * Measured evaluation results, read once at startup from the committed files
+ * in server/eval/. A run whose file is absent is omitted, never filled in.
+ */
+app.get('/api/eval', (_req, res) => {
+  res.json(EVAL_SUMMARY);
 });
 
 /** Live event stream for the dashboard. */

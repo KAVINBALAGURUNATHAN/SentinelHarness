@@ -12,16 +12,17 @@ import {
   ToolCallsPage,
 } from './pages';
 import { CommandPalette } from './components/CommandPalette';
+import { EvaluationPage } from './evaluation';
 import { Dot } from './components/ui';
 import { useHarness, type Harness } from './useHarness';
 
 /**
  * Application shell: top bar, sidebar, content pane.
  *
- * The sidebar carries exactly four destinations — what a first-time visitor
- * needs to understand the product: what it is (Overview), what the agents did
- * (Runs), what is waiting on a person (Needs review), and the rules everything
- * is checked against (Policy). The deeper screens still exist and keep their
+ * The sidebar carries five destinations — what a first-time visitor needs to
+ * understand the product: what it is (Overview), what the agents did (Runs),
+ * what is waiting on a person (Needs review), the rules everything is checked
+ * against (Policy), and how well those rules measure up (Evaluation). The deeper screens still exist and keep their
  * routes; they are reached from the command palette and from links where they
  * belong (a run links to its audit trail, for example), not from the nav.
  *
@@ -34,6 +35,7 @@ const PRIMARY = [
   { id: 'runs', label: 'Runs' },
   { id: 'incidents', label: 'Needs review' },
   { id: 'policy', label: 'Policy' },
+  { id: 'evaluation', label: 'Evaluation' },
 ] as const;
 
 /** Secondary screens: routable and in the palette, not in the sidebar. */
@@ -91,6 +93,12 @@ const ICON: Record<string, JSX.Element> = {
     <>
       <path d="M8 2.5 13 4.6v4c0 2.8-2 4.6-5 5.4-3-.8-5-2.6-5-5.4v-4z" strokeLinejoin="round" />
       <path d="M5.9 8.2 7.4 9.7l3-3.2" strokeLinecap="round" strokeLinejoin="round" />
+    </>
+  ),
+  evaluation: (
+    <>
+      <path d="M2.5 13.5h11" strokeLinecap="round" />
+      <path d="M4.5 11V8M8 11V4.5M11.5 11V6.5" strokeLinecap="round" />
     </>
   ),
 };
@@ -333,18 +341,19 @@ export default function App() {
           </div>
         </nav>
 
-        {/* mobile nav — the same four */}
+        {/* mobile nav — the same five */}
         <nav className="fixed inset-x-0 bottom-0 z-10 flex border-t border-line bg-panel sm:hidden">
           {PRIMARY.map((r) => (
             <button
               key={r.id}
               onClick={() => navigate(r.id)}
               aria-current={route === r.id ? 'page' : undefined}
-              className={`flex-1 py-2.5 text-[12.5px] ${
+              className={`flex-1 whitespace-nowrap py-2.5 text-[12.5px] ${
                 route === r.id ? 'font-medium text-fg' : 'text-fg-3'
               }`}
             >
-              {r.label}
+              {/* Five across at 375px: the long label gets its short form. */}
+              {r.id === 'incidents' ? 'Review' : r.label}
             </button>
           ))}
         </nav>
@@ -382,6 +391,7 @@ export default function App() {
                 {route === 'calls' && <ToolCallsPage h={h} />}
                 {route === 'incidents' && <IncidentsPage h={h} onOpenRun={openRun} />}
                 {route === 'policy' && <PolicyPage h={h} />}
+                {route === 'evaluation' && <EvaluationPage />}
                 {route === 'agents' && <AgentsPage h={h} />}
                 {route === 'servers' && <ServersPage h={h} />}
                 {route === 'tests' && <TestsPage h={h} onOpenRun={openRun} />}

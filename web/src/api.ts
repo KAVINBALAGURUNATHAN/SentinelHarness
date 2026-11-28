@@ -1,4 +1,5 @@
 import type {
+  EvalSummary,
   ReviewDecision,
   Health,
   Intervention,
@@ -41,6 +42,8 @@ export const api = {
       runId ? `/api/audit?runId=${runId}` : `/api/audit?limit=${limit}`,
     ),
   policy: () => json<PolicyView>('/api/policy'),
+  /** Measured evaluation results from server/eval/. */
+  evaluation: () => json<EvalSummary>('/api/eval'),
   patchPolicy: (patch: Partial<PolicyValues>) =>
     json<{ policy: PolicyValues; modified: boolean }>('/api/policy', {
       method: 'PATCH',
