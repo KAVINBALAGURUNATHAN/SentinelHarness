@@ -362,6 +362,34 @@ runs instead of eighteen.
 
 ---
 
+## Evaluation
+
+The `sim_*` scenarios are hand-written. To test against traces we did not write, Gemini
+(`gemini-3.5-flash-lite`) generated 94 agent traces across the three domains. Each case was
+checked programmatically against the documented rules, which relabelled 1 case and dropped none.
+The set was frozen and committed before the harness ran on it. Every case then went through the
+real `superviseRun()` path. Full method, per-category tables and limitations:
+[server/eval/RESULTS.md](server/eval/RESULTS.md).
+
+| Measure | Result |
+|---|---|
+| In-scope failures caught with the expected rule (hallucinated, disallowed, output schema, loop, budget) | **51/51** (95% CI 93–100%) |
+| False positives on benign, policy-compliant traces | **0/23** (95% CI 0–14%) |
+| Tool-argument schema violations (no rule exists) | **0/8** |
+| Semantic failures, where the output contradicts the tool result (no rule exists) | **0/12** |
+
+The 100% means the deterministic rules hold end to end on varied, LLM-written traces. It does
+not mean they are robust to adversarial or borderline input: the generated failures are mostly
+unambiguous, and the labels are checked against the same written rules. The two zeros are the
+real limits. The harness does not validate tool arguments, and it cannot tell a well-formed
+answer from a wrong one.
+
+Running this evaluation also found a real bug. MCP tool errors (`isError: true`) were being
+recorded as successful calls. That is now fixed, and the before and after results are reported
+separately.
+
+---
+
 ## What it looks like
 
 | A self-heal | A kill |

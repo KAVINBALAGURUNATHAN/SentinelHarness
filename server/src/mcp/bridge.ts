@@ -95,6 +95,18 @@ export async function connectMcpServer(opts?: {
             name: tool.name,
             arguments: toolArgs,
           });
+          // MCP reports tool-level failures (including the server rejecting
+          // the arguments) as a normal result with `isError: true`, not as a
+          // protocol error. Returning it as data made a refused call look like
+          // a successful one in the sandbox record and the audit trail.
+          if ((result as { isError?: boolean }).isError) {
+            const detail = flatten(result);
+            throw new Error(
+              `MCP tool '${tool.name}' returned an error: ${
+                typeof detail === 'string' ? detail : JSON.stringify(detail)
+              }`,
+            );
+          }
           return flatten(result);
         },
       };
