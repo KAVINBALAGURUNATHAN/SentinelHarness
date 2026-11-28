@@ -20,6 +20,7 @@ import {
   resetRuntimePolicy,
 } from './harness/policy.js';
 import { EVAL_SUMMARY } from './eval.js';
+import { JUDGE_MAX_TOOL_CHARS, JUDGE_MODEL, JUDGE_TIMEOUT_MS } from './harness/judge.js';
 import { checkAction } from './harness/check.js';
 import { TOOLS } from './harness/tools.js';
 import { describeArgs } from './harness/args.js';
@@ -312,6 +313,15 @@ app.get('/api/policy', (_req, res) => {
     modified: isModified(),
     // Fields some scenarios pin for themselves, and so ignore the default.
     overrides: overriddenBy(SCENARIOS),
+    // Read-only facts about the optional LLM judge. The switch lives in
+    // `policy.judge.enabled`; the model is server configuration.
+    judge: {
+      model: JUDGE_MODEL,
+      keyConfigured: groqEnabled(),
+      timeoutMs: JUDGE_TIMEOUT_MS,
+      maxToolResultChars: JUDGE_MAX_TOOL_CHARS,
+      onFlag: 'review',
+    },
     tools: Object.values(TOOLS).map((t) => ({
       name: t.name,
       dangerous: !!t.dangerous,

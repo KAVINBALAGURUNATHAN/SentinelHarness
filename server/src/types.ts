@@ -133,6 +133,24 @@ export interface Attempt {
   /** Correction text that was injected into THIS attempt. */
   injectedCorrections: string[];
   metrics: AttemptMetrics;
+  /**
+   * The optional LLM judge's verdict on this attempt's answer. Present only
+   * when `policy.judge.enabled` was on and the rules let the attempt pass.
+   */
+  judge?: JudgeRecord;
+}
+
+/** What the optional LLM judge concluded, exactly as the model returned it. */
+export interface JudgeRecord {
+  model: string;
+  /** `judge_unavailable` covers no key, HTTP error, timeout and unparseable replies. */
+  verdict: 'supported' | 'unsupported' | 'judge_unavailable';
+  unsupportedClaims?: string[];
+  confidence?: 'low' | 'medium' | 'high';
+  error?: string;
+  latencyMs: number;
+  /** As reported by the provider. Absent when no request completed. */
+  usage?: { prompt: number; completion: number; total: number };
 }
 
 export interface AttemptMetrics {
@@ -194,6 +212,11 @@ export interface HarnessPolicy {
   maxTokens: number;
   /** Optional expected output shape, validated by the detector. */
   outputSchema?: 'soc-triage' | 'support-resolution' | 'none';
+  /**
+   * Optional LLM judge of the final answer against the tool results. Off by
+   * default; when on, a flag routes the run to human review (never a kill).
+   */
+  judge?: { enabled: boolean };
 }
 
 export const DEFAULT_POLICY: HarnessPolicy = {
@@ -212,4 +235,5 @@ export const DEFAULT_POLICY: HarnessPolicy = {
   // catches an attempt that has clearly run away, not one that worked hard.
   maxTokens: 12_000,
   outputSchema: 'soc-triage',
+  judge: { enabled: false },
 };

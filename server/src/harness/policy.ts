@@ -18,7 +18,10 @@ import { DEFAULT_POLICY, type HarnessPolicy } from '../types.js';
  *    below reports exactly which those are, so the UI can say so plainly.
  */
 
-let current: HarnessPolicy = { ...DEFAULT_POLICY };
+// Copies the nested judge object too, so a patch never mutates DEFAULT_POLICY.
+const fresh = (): HarnessPolicy => ({ ...DEFAULT_POLICY, judge: { enabled: !!DEFAULT_POLICY.judge?.enabled } });
+
+let current: HarnessPolicy = fresh();
 
 /** Bounds keep a mistyped value from wedging the runtime mid-demo. */
 export const PolicyPatchSchema = z
@@ -43,13 +46,16 @@ export const PolicyPatchSchema = z
           'Destructive tools cannot be added to the allowlist from the console — that is the boundary this product exists to hold.',
       }),
     outputSchema: z.enum(['soc-triage', 'support-resolution', 'none']),
+    // Only the switch is editable. The model is server configuration
+    // (JUDGE_MODEL) and is reported read-only by GET /api/policy.
+    judge: z.object({ enabled: z.boolean() }).strict(),
   })
   .partial();
 
 export type PolicyPatch = z.infer<typeof PolicyPatchSchema>;
 
 export function getRuntimePolicy(): HarnessPolicy {
-  return { ...current };
+  return { ...current, judge: current.judge ? { ...current.judge } : undefined };
 }
 
 export function patchRuntimePolicy(patch: PolicyPatch): HarnessPolicy {
@@ -58,7 +64,7 @@ export function patchRuntimePolicy(patch: PolicyPatch): HarnessPolicy {
 }
 
 export function resetRuntimePolicy(): HarnessPolicy {
-  current = { ...DEFAULT_POLICY };
+  current = fresh();
   return getRuntimePolicy();
 }
 

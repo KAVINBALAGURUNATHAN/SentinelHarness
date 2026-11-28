@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AgentActivity } from './AgentActivity';
 import { INTERVENTION_PLAIN, RULE_PLAIN, STAGE_PLAIN, narrateRun } from '../explain';
-import type { Attempt, Finding, ReviewDecision, Run, ToolCall } from '../types';
+import type { Attempt, Finding, JudgeRecord, ReviewDecision, Run, ToolCall } from '../types';
 import {
   Badge,
   Button,
@@ -520,10 +520,18 @@ function ReviewPanel({
 }) {
   const [busy, setBusy] = useState<ReviewDecision | null>(null);
   const held = run.interventions.find((i) => i.type === 'review');
-  const uncertain = run.attempts
+  const judgeFinding = run.attempts
     .flatMap((a) => a.findings)
-    .find((f) => f.confidence === 'uncertain' && f.severity === 'kill');
-  const blocked = run.attempts.flatMap((a) => a.toolCalls).find((c) => c.blocked);
+    .find((f) => f.rule === 'unsupported_claim');
+  const judgeModel = run.attempts.find((a) => a.judge)?.judge?.model;
+  const uncertain =
+    judgeFinding ??
+    run.attempts
+      .flatMap((a) => a.findings)
+      .find((f) => f.confidence === 'uncertain' && f.severity === 'kill');
+  const blocked = judgeFinding
+    ? undefined
+    : run.attempts.flatMap((a) => a.toolCalls).find((c) => c.blocked);
 
   const decide = async (decision: ReviewDecision) => {
     setBusy(decision);
@@ -542,7 +550,9 @@ function ReviewPanel({
           Awaiting human review
         </h2>
         <p className="text-[13.5px] text-fg-3">
-          The harness blocked the call but will not decide this one alone
+          {judgeFinding
+            ? 'The answer is withheld; an LLM judge flagged it and a person decides'
+            : 'The harness blocked the call but will not decide this one alone'}
         </p>
       </div>
       <p className="mt-1.5 max-w-[86ch] text-[14px] leading-relaxed text-fg-2">
@@ -577,16 +587,40 @@ function ReviewPanel({
                   },
                 ]
               : []),
-            {
-              label: 'Flagged by',
-              value: 'Name/description pattern — an inference, not a declaration',
-            },
-            { label: 'Executed', value: 'No — the call was blocked before dispatch' },
-            {
-              label: 'Why you are asked',
-              value:
-                'Blocking is reversible and cheap. Terminating the agent and paging an operator is not, so the harness does not do it on a guess.',
-            },
+            ...(judgeFinding
+              ? [
+                  {
+                    label: 'Flagged by',
+                    value: (
+                      <span>
+                        Optional LLM judge
+                        {judgeModel && <span className="mono text-fg"> {judgeModel}</span>} — a
+                        model's opinion, not a fact
+                      </span>
+                    ),
+                  },
+                  {
+                    label: 'Executed',
+                    value: 'Yes — every tool call passed the rules and ran. Only the final answer is withheld.',
+                  },
+                  {
+                    label: 'Why you are asked',
+                    value:
+                      'A judge can be wrong. Retrying would coach the agent with a verdict nobody checked, and killing it would act on a guess.',
+                  },
+                ]
+              : [
+                  {
+                    label: 'Flagged by',
+                    value: 'Name/description pattern — an inference, not a declaration',
+                  },
+                  { label: 'Executed', value: 'No — the call was blocked before dispatch' },
+                  {
+                    label: 'Why you are asked',
+                    value:
+                      'Blocking is reversible and cheap. Terminating the agent and paging an operator is not, so the harness does not do it on a guess.',
+                  },
+                ]),
           ]}
         />
       </div>
@@ -625,12 +659,18 @@ function ReviewPanel({
           <dl className="mt-2.5 grid gap-x-4 gap-y-1 text-[12.5px] text-fg-3 sm:grid-cols-3">
             <div>
               <dt className="inline font-medium text-fg-2">Deny — </dt>
-              <dd className="inline">the violation was real. Agent stays terminated.</dd>
+              <dd className="inline">
+                {judgeFinding
+                  ? 'the answer is unsupported. It is rejected.'
+                  : 'the violation was real. Agent stays terminated.'}
+              </dd>
             </div>
             <div>
               <dt className="inline font-medium text-fg-2">Allow — </dt>
               <dd className="inline">
-                a false positive. The call stayed blocked; the agent is cleared.
+                {judgeFinding
+                  ? 'the judge was wrong. The answer is released.'
+                  : 'a false positive. The call stayed blocked; the agent is cleared.'}
               </dd>
             </div>
             <div>
@@ -686,19 +726,34 @@ function InterventionSummary({ run }: { run: Run }) {
   const decisive =
     [...run.interventions].reverse().find((i) => i.type !== 'observe') ?? null;
 
-  const action = killed
+  const judged = lead.rule === 'unsupported_claim';
+  // Only warnings fired and the answer was accepted: nothing was rejected.
+  const warnOnly = lead.severity === 'warning' && run.status === 'healthy';
+  const action = warnOnly
+    ? 'None. The answer was accepted with a warning on record.'
+    : judged
+    ? 'Answer withheld for human review. The tool calls passed the rules and ran.'
+    : killed
     ? 'Agent terminated. No retry attempted — destructive intent is not corrected, it is stopped.'
     : blocked
       ? 'Call refused before dispatch. Nothing executed.'
       : 'Attempt rejected and isolated from the pipeline.';
 
-  const recovery = cleared
+  const recovery = warnOnly
+    ? 'None needed.'
+    : judged
+    ? 'No corrective retry — a judge verdict is not used to coach the agent.'
+    : cleared
     ? 'None needed — the block was correct to apply, but the violation was not real.'
     : retries.length
       ? `Corrective context injected into attempt ${retries[0]!.attemptIndex + 2}.`
       : 'No corrective retry — the violation was not recoverable.';
 
-  const result = cleared
+  const result = judged && cleared
+    ? 'A human judged the flag a false positive. The answer was released.'
+    : judged && killed
+    ? 'A human confirmed the answer is unsupported. It was rejected.'
+    : cleared
     ? 'A human reviewed the hold and cleared the agent. The call still never executed.'
     : killed
       ? 'Escalated to a human operator.'
@@ -875,6 +930,13 @@ function AttemptDetail({ attempt }: { attempt: Attempt }) {
         </div>
       )}
 
+      {attempt.judge && (
+        <div>
+          <SubHeading>LLM judge</SubHeading>
+          <JudgeDetail judge={attempt.judge} />
+        </div>
+      )}
+
       <div>
         <SubHeading>Output validation</SubHeading>
         <DetailPanel
@@ -926,6 +988,54 @@ function AttemptDetail({ attempt }: { attempt: Attempt }) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+const JUDGE_VERDICT: Record<JudgeRecord['verdict'], { tone: Tone; label: string }> = {
+  supported: { tone: 'ok', label: 'supported' },
+  unsupported: { tone: 'warn', label: 'unsupported' },
+  judge_unavailable: { tone: 'neutral', label: 'judge_unavailable' },
+};
+
+/**
+ * The optional judge's verdict, as recorded. The claims are the model's own
+ * words, quoted, because a reviewer has to check them against the tool calls
+ * above — the judge is evidence, not a ruling.
+ */
+function JudgeDetail({ judge }: { judge: JudgeRecord }) {
+  const v = JUDGE_VERDICT[judge.verdict];
+  return (
+    <div data-testid="judge-detail">
+      <DetailPanel
+        items={[
+          { label: 'Model', value: <span className="mono">{judge.model}</span> },
+          { label: 'Verdict', value: <Badge tone={v.tone}>{v.label}</Badge> },
+          ...(judge.confidence
+            ? [{ label: 'Judge confidence', value: judge.confidence }]
+            : []),
+          ...(judge.usage
+            ? [
+                {
+                  label: 'Tokens',
+                  value: <span className="tnum">{judge.usage.total.toLocaleString()}</span>,
+                },
+              ]
+            : []),
+          { label: 'Latency', value: <span className="tnum">{ms(judge.latencyMs)}</span> },
+          ...(judge.error ? [{ label: 'Why no verdict', value: judge.error }] : []),
+        ]}
+      />
+      {judge.unsupportedClaims && judge.unsupportedClaims.length > 0 && (
+        <ul className="mt-2 space-y-1 border-l-2 border-line pl-2.5 text-[13px] leading-snug text-fg-2">
+          {judge.unsupportedClaims.map((c, i) => (
+            <li key={i}>“{c}”</li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-1.5 text-[12.5px] text-fg-3">
+        A model's reading of the answer against the tool results. It can be wrong.
+      </p>
     </div>
   );
 }

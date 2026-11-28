@@ -1212,6 +1212,68 @@ export function PolicyPage({ h }: { h: Harness }) {
           </PolicyGroup>
         )}
 
+        {view.judge && (
+          <PolicyGroup title="Answer checking (optional)">
+            <FieldRow
+              label="LLM judge"
+              hint="Compares the final answer with what the tools returned. Runs only on answers the rules would accept"
+              note={
+                <p className="mt-1.5 text-[12.5px] leading-snug text-fg-3">
+                  <span className="mono text-fg-2">unsupported_claim</span>{' '}
+                  {RULE_PLAIN.unsupported_claim}
+                </p>
+              }
+            >
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <label className="flex h-7 cursor-pointer items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    aria-checked={!!draft.judge?.enabled}
+                    data-testid="judge-toggle"
+                    checked={!!draft.judge?.enabled}
+                    onChange={(e) => set('judge', { enabled: e.target.checked })}
+                    className="accent-info"
+                  />
+                  <span className="text-[13px] text-fg">
+                    {draft.judge?.enabled ? 'On' : 'Off'}
+                  </span>
+                </label>
+                <span className="text-[12.5px] text-fg-3">
+                  Model <span className="mono text-fg-2">{view.judge.model}</span> · set on the
+                  server, read-only
+                </span>
+                {(draft.judge?.enabled ?? false) !== (d.judge?.enabled ?? false) && (
+                  <span className="text-[12.5px] text-fg-3">
+                    changed · default {d.judge?.enabled ? 'on' : 'off'}
+                  </span>
+                )}
+              </div>
+              {draft.judge?.enabled && (
+                <div
+                  data-testid="judge-note"
+                  className="mt-2 max-w-[72ch] rounded border border-line px-2.5 py-2 text-[12.5px] leading-snug text-fg-2"
+                >
+                  <div className="flex items-center gap-2 font-medium text-fg">
+                    <Dot tone="warn" />
+                    Uses an LLM, so it costs tokens and may be wrong
+                  </div>
+                  <p className="mt-1 text-fg-3">
+                    One call per accepted answer, up to {view.judge.timeoutMs / 1000}s, tool results
+                    clipped to {view.judge.maxToolResultChars.toLocaleString()} characters each. A
+                    flag sends the run to human review rather than blocking or retrying it. If the
+                    judge cannot answer, the run records{' '}
+                    <span className="mono text-fg-2">judge_unavailable</span> and keeps the rules'
+                    verdict.
+                    {!view.judge.keyConfigured &&
+                      ' This server has no model key configured, so every judged run will record judge_unavailable.'}
+                  </p>
+                </div>
+              )}
+            </FieldRow>
+          </PolicyGroup>
+        )}
+
         <PolicyGroup title="Budgets and retries">
           <NumField
             label="Attempt timeout"

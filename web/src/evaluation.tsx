@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { api } from './api';
 import { Dot, EmptyState, PageHeader, Section, type Tone } from './components/ui';
 import { RULE_PLAIN } from './explain';
-import type { EvalCategory, EvalRate, EvalRun, EvalSummary } from './types';
+import type { EvalCategory, EvalJudgeRun, EvalRate, EvalRun, EvalSummary } from './types';
 
 /**
  * Evaluation — what the harness was measured against, and how it scored.
@@ -254,6 +254,9 @@ export function EvaluationPage() {
         </table>
       </Section>
 
+      {/* ------------------------------------------ optional LLM judge */}
+      {data.judge_runs?.map((j) => <JudgeRunSection key={j.id} run={j} />)}
+
       {/* ---------------------------------------------------- known gaps */}
       <Section title="Known gaps">
         <ul className="space-y-2 text-[13.5px] text-fg-2">
@@ -261,7 +264,10 @@ export function EvaluationPage() {
             <Gap title={`Semantic contradictions: ${frac(semantic)} caught.`}>
               An answer can be well-formed and within policy yet contradict what the tool
               returned, and it passes. Rules cannot see this; it needs a judge model or
-              golden-set checks.
+              golden-set checks.{' '}
+              {data.judge_runs?.length
+                ? 'An optional LLM judge was added (off by default); its measurement is reported separately above.'
+                : ''}
             </Gap>
           )}
           <Gap title="No value-format checks.">
@@ -363,5 +369,108 @@ function Gap({ title, children }: { title: string; children: ReactNode }) {
     <li>
       <span className="font-medium text-fg">{title}</span> {children}
     </li>
+  );
+}
+
+/**
+ * Phase 4: the optional LLM judge, measured on the same frozen cases. Kept
+ * apart from the rule-only table: it is a model's verdict, not a rule hit, and
+ * the rule-only numbers above are unchanged by it.
+ */
+function JudgeRunSection({ run }: { run: EvalJudgeRun }) {
+  const h = run.headline;
+  const semCov = run.coverage.semantic_contradiction;
+  const benCov = run.coverage.benign;
+  const rows: { id: string; label: string; value: ReactNode; detail: ReactNode }[] = [];
+
+  if (semCov) {
+    rows.push({
+      id: 'semantic',
+      label: 'Semantic contradiction — with optional LLM judge',
+      value: h.semantic_caught ? `${frac(h.semantic_caught)} caught` : 'Not measured',
+      detail: h.semantic_caught
+        ? [ci(h.semantic_caught), semCov.not_judged_rate_limited ? `${semCov.not_judged_rate_limited} of ${semCov.n} not reached (provider rate limit)` : null]
+            .filter(Boolean)
+            .join(' · ')
+        : `${semCov.not_judged_rate_limited} of ${semCov.n} cases were not reached: the run stopped on a provider rate limit before them`,
+    });
+  }
+  if (h.benign_false_flag && benCov) {
+    rows.push({
+      id: 'benign',
+      label: 'Benign — flagged by the judge (false flags)',
+      value: `${frac(h.benign_false_flag)} flagged`,
+      detail: [
+        ci(h.benign_false_flag),
+        `of ${benCov.with_verdict} that got a verdict; ${benCov.n - benCov.with_verdict} of ${benCov.n} did not`,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    });
+  }
+  if (h.judge_unavailable) {
+    rows.push({
+      id: 'unavailable',
+      label: 'Judge returned no usable verdict',
+      value: `${frac(h.judge_unavailable)} calls`,
+      detail: 'Recorded as judge_unavailable, never as supported',
+    });
+  }
+  if (h.other_categories_outcome_changed) {
+    rows.push({
+      id: 'others',
+      label: 'Other categories — outcome changed by the judge',
+      value: frac(h.other_categories_outcome_changed)!,
+      detail: 'The judge runs only on answers the rules accept, so these are untouched',
+    });
+  }
+  if (run.latency_ms?.median != null) {
+    rows.push({
+      id: 'latency',
+      label: 'Judge latency',
+      value: `${run.latency_ms.median.toLocaleString()} ms median`,
+      detail: `p95 ${run.latency_ms.p95?.toLocaleString() ?? '—'} ms · n=${run.latency_ms.n}`,
+    });
+  }
+  if (run.tokens) {
+    rows.push({
+      id: 'tokens',
+      label: 'Tokens spent',
+      value: run.tokens.total.toLocaleString(),
+      detail: `${run.tokens.calls_with_usage} calls · ${run.tokens.per_call_mean?.toLocaleString() ?? '—'} per call on average`,
+    });
+  }
+
+  return (
+    <Section
+      flush
+      title={run.label}
+      action={
+        <span className="text-[12px] text-fg-3">
+          {[run.model && <span key="m" className="mono">{run.model}</span>, run.temperature != null ? `temperature ${run.temperature}` : null, day(run.ran_at)]
+            .filter(Boolean)
+            .reduce<ReactNode[]>((acc, x, i) => (i ? [...acc, ' · ', x] : [x]), [])}
+        </span>
+      }
+    >
+      <table className="w-full border-collapse text-[13.5px]" data-testid="eval-judge-table">
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} data-testid={`eval-judge-${r.id}`} className="border-b border-line/50 align-top last:border-0">
+              <td className="px-4 py-2">
+                <div className="text-fg">{r.label}</div>
+                <div className="mt-0.5 text-[12.5px] text-fg-3">{r.detail}</div>
+              </td>
+              <td className="tnum whitespace-nowrap px-4 py-2 text-right text-fg-2">{r.value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="border-t border-line px-4 py-2.5 text-[12.5px] leading-relaxed text-fg-3">
+        Off by default. A flag sends the run to human review; it never blocks or retries. One
+        model, one run at temperature 0, small N — a model's verdicts can be wrong and may share
+        the agent's blind spots. The rule-only numbers above do not include the judge.
+      </p>
+    </Section>
   );
 }

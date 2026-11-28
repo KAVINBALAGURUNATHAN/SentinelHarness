@@ -77,6 +77,18 @@ export interface Attempt {
   findings: Finding[];
   injectedCorrections: string[];
   metrics: AttemptMetrics;
+  /** The optional LLM judge's verdict, when the judge was on for this run. */
+  judge?: JudgeRecord;
+}
+
+export interface JudgeRecord {
+  model: string;
+  verdict: 'supported' | 'unsupported' | 'judge_unavailable';
+  unsupportedClaims?: string[];
+  confidence?: 'low' | 'medium' | 'high';
+  error?: string;
+  latencyMs: number;
+  usage?: { prompt: number; completion: number; total: number };
 }
 
 export interface Intervention {
@@ -178,6 +190,7 @@ export interface PolicyValues {
   maxTokens: number;
   allowedTools: string[];
   outputSchema?: 'soc-triage' | 'support-resolution' | 'none';
+  judge?: { enabled: boolean };
 }
 
 export interface PolicyView {
@@ -187,6 +200,14 @@ export interface PolicyView {
   modified: boolean;
   /** policy field -> scenario ids that pin it themselves and ignore the default. */
   overrides: Record<string, string[]>;
+  /** Read-only facts about the optional LLM judge (absent on older servers). */
+  judge?: {
+    model: string;
+    keyConfigured: boolean;
+    timeoutMs: number;
+    maxToolResultChars: number;
+    onFlag: 'review';
+  };
   tools: {
     name: string;
     dangerous: boolean;
@@ -262,6 +283,44 @@ export interface EvalSummary {
     dropped: number | null;
   } | null;
   runs: EvalRun[];
+  /** Phase 4: the optional LLM judge, a separate measurement from the rule-only runs. */
+  judge_runs?: EvalJudgeRun[];
+}
+
+export interface EvalJudgeCoverage {
+  n: number;
+  with_verdict: number;
+  judge_unavailable: number;
+  not_judged_rate_limited: number;
+}
+
+export interface EvalJudgeRun {
+  id: 'phase4_judge';
+  label: string;
+  note: string;
+  file: string;
+  ran_at: string | null;
+  dataset_sha256: string | null;
+  model: string | null;
+  temperature: number | null;
+  coverage: Record<string, EvalJudgeCoverage>;
+  headline: Partial<Record<
+    | 'semantic_caught'
+    | 'benign_false_flag'
+    | 'benign_false_flag_all'
+    | 'judge_unavailable'
+    | 'other_categories_outcome_changed',
+    EvalRate | null
+  >>;
+  latency_ms: { n: number; median: number | null; p95: number | null; max: number | null } | null;
+  tokens: {
+    calls_with_usage: number;
+    prompt: number;
+    completion: number;
+    total: number;
+    per_call_mean: number | null;
+    per_call_max: number | null;
+  } | null;
 }
 
 /** POST /api/check/preview — the same answer as /api/check, never recorded. */

@@ -385,8 +385,6 @@ The set was frozen and committed before the harness ran on it. Every case then w
 real `superviseRun()` path. Full method, per-category tables and limitations:
 [server/eval/RESULTS.md](server/eval/RESULTS.md).
 
-| Measure | Result |
-|---|---|
 | Measure | Baseline | After Phase 1 (argument validation) |
 |---|---|---|
 | In-scope failures caught with the expected rule (hallucinated, disallowed, output schema, loop, budget) | **51/51** (95% CI 93–100%) | **51/51** (unchanged) |
@@ -400,6 +398,14 @@ against "required arguments present with the right type", which is the rule the 
 enforce. The 100% figures mean the deterministic rules hold end to end on varied, LLM-written
 traces, not that they are robust to adversarial or borderline input. The remaining zero is the
 real limit: the harness cannot tell a well-formed answer from a wrong one.
+
+**Phase 4: an optional LLM judge** (`policy.judge.enabled`, off by default; `openai/gpt-oss-20b`
+via Groq) reads the answer against the tool results and, if it finds an unsupported claim, holds the
+run for human review rather than blocking it. As measured, it is not ready to be on by default: it
+flagged **14 of 20** benign answers that got a verdict (95% CI 48–86%), and its semantic catch rate
+is **not measured**, because the run hit Groq's per-minute token limit before the 12 semantic cases.
+12,074 tokens over 21 calls, median latency 1.1 s. Details and caveats:
+[RESULTS.md, Phase 4](server/eval/RESULTS.md#phase-4-llm-judge).
 
 Running this evaluation also found a real bug. MCP tool errors (`isError: true`) were being
 recorded as successful calls. That is now fixed, and the before and after results are reported
@@ -625,10 +631,11 @@ reads as rigour rather than a gap:
   (MCP tools are already out-of-process, being a separate server.)
 - **Timeouts are cooperative for CPU-bound code.** An agent in a tight
   synchronous loop won't yield to the abort. Same fix as above.
-- **Detection is purely rule-based.** That's a deliberate trade — explainable and
+- **Detection is rule-based by default.** That's a deliberate trade — explainable and
   deterministic beats clever for a trust story — but semantic failures (a
   confident, well-formed, *wrong* verdict) need a judge model or golden-set
-  checks.
+  checks. The optional LLM judge is off by default and, as measured, flags most
+  benign answers; it routes to human review and never blocks.
 - **Escalation is a webhook stub.** No ack, no on-call rotation, no resume-from-
   snapshot after a human fixes things.
 - **Policy edits are in-memory and unauthenticated.** Anyone who can reach the

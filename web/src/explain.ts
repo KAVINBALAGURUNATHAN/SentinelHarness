@@ -29,6 +29,10 @@ export const RULE_PLAIN: Record<string, string> = {
   unsupported_confidence:
     'The agent claimed high confidence without gathering any evidence.',
   execution_error: 'The agent crashed part-way through.',
+  unsupported_claim:
+    "An LLM judge read the answer against the tool results and found a claim they do not support. It is a model's opinion, so a human decides.",
+  judge_unavailable:
+    'The optional LLM judge returned no usable verdict, so only the rules checked this answer.',
 };
 
 /** The gates a single-action check runs, in order, as /api/check names them. */
@@ -121,6 +125,16 @@ function describeProblem(run: Run): { text: string; blocked?: ToolCall } {
 export function narrateRun(run: Run): string {
   if (run.status === 'running') {
     return 'The agent is running now. Every tool call it makes is being checked against policy before it can execute.';
+  }
+
+  // A hold raised by the optional LLM judge is about the answer, not a call.
+  const judgeHold = run.attempts.some((a) => a.findings.some((f) => f.rule === 'unsupported_claim'));
+  if (judgeHold && (run.status === 'review' || run.status === 'cleared')) {
+    const model = run.attempts.find((a) => a.judge)?.judge?.model;
+    return run.status === 'review'
+      ? `The agent's tool calls passed every rule, but the optional LLM judge${model ? ` (${model})` : ''} found claims in its answer that the tool results do not support. ` +
+          'A judge is a model and can be wrong, so the harness neither retried nor stopped the agent: it withheld the answer and asked a human to decide.'
+      : `The optional LLM judge${model ? ` (${model})` : ''} flagged the answer, and a human reviewed it and judged the flag a false positive. The answer was released.`;
   }
 
   if (run.status === 'cleared') {

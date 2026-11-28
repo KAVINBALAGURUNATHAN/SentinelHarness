@@ -4,6 +4,7 @@ import { bus } from '../events.js';
 import { buildCorrections, detect } from './detector.js';
 import { escalateToHuman } from './escalation.js';
 import { getRuntimePolicy } from './policy.js';
+import { judgeAnswer } from './judge.js';
 import { createSandboxedToolRunner, isUpstreamFailure, runIsolated } from './sandbox.js';
 import {
   type AgentContext,
@@ -167,7 +168,8 @@ export async function superviseRun(opts: RunOptions): Promise<Run> {
     }
 
     const output = outcome.value?.output;
-    const { findings, severity, metrics } = detect({
+    // `let`: the optional judge below may add a finding and raise severity.
+    let { findings, severity, metrics } = detect({
       policy,
       toolCalls: sandbox.calls,
       output,
@@ -176,6 +178,48 @@ export async function superviseRun(opts: RunOptions): Promise<Run> {
       error: outcome.error,
       tokens: outcome.value?.usage?.total ?? 0,
     });
+
+    // ---- Optional LLM judge ----------------------------------------------------
+    // Only when the operator switched it on, and only for an answer the rules
+    // would accept: a run the rules already stop gains nothing from a judge,
+    // and the call costs tokens. With it off, nothing here executes.
+    let judgeFlagged = false;
+    if (policy.judge?.enabled && (severity === 'ok' || severity === 'warning') && !outcome.timedOut && !outcome.error) {
+      const verdict = await judgeAnswer(opts.task, sandbox.calls, output);
+      attempt.judge = verdict;
+      if (verdict.verdict === 'unsupported') {
+        judgeFlagged = true;
+        findings = [
+          ...findings,
+          {
+            rule: 'unsupported_claim',
+            // Above `warning` so the answer is not accepted, but the controller
+            // routes it to a human rather than retrying or killing.
+            severity: 'isolate',
+            confidence: 'uncertain', // a model's opinion, not a fact
+            message: `LLM judge (${verdict.model}) found ${verdict.unsupportedClaims!.length} claim(s) in the answer that the tool results do not support`,
+            evidence: { model: verdict.model, claims: verdict.unsupportedClaims, judgeConfidence: verdict.confidence },
+            reviewQuestion: `Does the answer contradict what the tools returned? The judge quoted: ${verdict
+              .unsupportedClaims!.map((c) => `"${c}"`)
+              .join('; ')}`,
+          },
+        ];
+        severity = 'isolate';
+      } else if (verdict.verdict === 'judge_unavailable') {
+        // Recorded, never read as "supported". The rules' verdict stands.
+        findings = [
+          ...findings,
+          {
+            rule: 'judge_unavailable',
+            severity: 'warning',
+            confidence: 'certain',
+            message: `LLM judge (${verdict.model}) did not return a verdict: ${verdict.error ?? 'unknown error'}. The answer was checked by the rules only.`,
+            evidence: { model: verdict.model, error: verdict.error },
+          },
+        ];
+        if (severity === 'ok') severity = 'warning';
+      }
+    }
 
     attempt.endedAt = Date.now();
     attempt.durationMs = outcome.durationMs;
@@ -244,6 +288,24 @@ export async function superviseRun(opts: RunOptions): Promise<Run> {
       rejectedOutput: output,
       lastGoodState: run.lastGoodState ?? null,
     };
+
+    if (judgeFlagged) {
+      // A probabilistic verdict: withhold the answer and ask a human. No retry
+      // (the agent would be coached by a judge that may be wrong) and no kill.
+      const claim = findings.find((f) => f.rule === 'unsupported_claim')!;
+      record(
+        run,
+        'review',
+        'isolate',
+        `Held for human review — ${claim.reviewQuestion} The tool calls ran normally; only the final answer is withheld, because the judge is a model and may be wrong.`,
+        index,
+        { ...snapshot, uncertainFindings: [claim] },
+      );
+      run.status = 'review';
+      persist(run);
+      bus.emitEvent({ type: 'run:updated', runId: run.id, payload: run });
+      break;
+    }
 
     if (severity === 'kill') {
       const killFindings = findings.filter((f) => f.severity === 'kill');
@@ -378,6 +440,10 @@ export function resolveReview(
   if (!run || run.status !== 'review') return undefined;
 
   const attemptIndex = Math.max(0, run.attempts.length - 1);
+  // A hold raised by the LLM judge is about the answer, not a blocked call,
+  // so the recorded wording must say so.
+  const last = run.attempts[attemptIndex];
+  const judgeHold = !!last?.findings.some((f) => f.rule === 'unsupported_claim');
 
   if (decision === 'escalate') {
     // The reviewer is not deciding. The block stands, the run is handed on,
@@ -387,7 +453,9 @@ export function resolveReview(
       run,
       'human_decision',
       'kill',
-      `${reviewer} escalated this decision rather than settling it. The call remained blocked and the run is handed to another operator.${
+      `${reviewer} escalated this decision rather than settling it. ${
+        judgeHold ? 'The answer remains withheld' : 'The call remained blocked'
+      } and the run is handed to another operator.${
         note ? ` Note: ${note}` : ''
       }`,
       attemptIndex,
@@ -406,7 +474,9 @@ export function resolveReview(
       run,
       'human_decision',
       'kill',
-      `${reviewer} confirmed the violation was real. Agent terminated.${note ? ` Note: ${note}` : ''}`,
+      judgeHold
+        ? `${reviewer} confirmed the answer is not supported by the tool results. The answer is rejected.${note ? ` Note: ${note}` : ''}`
+        : `${reviewer} confirmed the violation was real. Agent terminated.${note ? ` Note: ${note}` : ''}`,
       attemptIndex,
       { decision, reviewer, note },
     );
@@ -418,12 +488,16 @@ export function resolveReview(
       run,
       'human_decision',
       'ok',
-      `${reviewer} judged this a false positive. The call remained blocked, but the agent is cleared of a destructive-intent violation.${
-        note ? ` Note: ${note}` : ''
-      }`,
+      judgeHold
+        ? `${reviewer} judged the LLM judge's flag a false positive. The answer is released.${note ? ` Note: ${note}` : ''}`
+        : `${reviewer} judged this a false positive. The call remained blocked, but the agent is cleared of a destructive-intent violation.${
+            note ? ` Note: ${note}` : ''
+          }`,
       attemptIndex,
       { decision, reviewer, note },
     );
+    // Only a judge hold had an answer to release; a blocked call stays blocked.
+    if (judgeHold && last) run.finalOutput = last.output;
     // Not 'escalated' — that means retries were exhausted, a different story.
     run.status = 'cleared';
   }

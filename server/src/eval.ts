@@ -129,10 +129,54 @@ function loadRun(spec: (typeof RUN_FILES)[number]) {
   };
 }
 
+/**
+ * The optional LLM judge run (Phase 4). A different shape from the rule-only
+ * runs — it measures a model's verdicts, not rule hits — so it is served as
+ * its own list and never merged into the rule-only rows.
+ */
+interface RawJudge {
+  ran_at?: string;
+  dataset?: { sha256_of_cases?: string };
+  harness_config?: { judge?: { model?: string; temperature?: number } };
+  coverage?: Record<string, { n: number; with_verdict: number; judge_unavailable: number; not_judged_rate_limited: number }>;
+  headline?: Record<string, Rate | null>;
+  latency_ms?: { n: number; median: number | null; p95: number | null; max: number | null };
+  tokens?: { calls_with_usage: number; prompt: number; completion: number; total: number; per_call_mean: number | null; per_call_max: number | null };
+}
+
+function loadJudgeRun() {
+  const file = 'results_phase4_judge.json';
+  const raw = readJson<RawJudge>(file);
+  if (!raw?.headline || !raw.coverage) return null;
+  const h = raw.headline;
+  return {
+    id: 'phase4_judge' as const,
+    label: 'Phase 4 — optional LLM judge',
+    note: 'Rules plus the off-by-default LLM judge; a flag routes the run to human review',
+    file,
+    ran_at: raw.ran_at ?? null,
+    dataset_sha256: raw.dataset?.sha256_of_cases ?? null,
+    model: raw.harness_config?.judge?.model ?? null,
+    temperature: raw.harness_config?.judge?.temperature ?? null,
+    coverage: raw.coverage,
+    headline: {
+      semantic_caught: rate(h.semantic_caught),
+      benign_false_flag: rate(h.benign_false_flag),
+      benign_false_flag_all: rate(h.benign_false_flag_all),
+      judge_unavailable: rate(h.judge_unavailable),
+      other_categories_outcome_changed: rate(h.other_categories_outcome_changed),
+    },
+    latency_ms: raw.latency_ms ?? null,
+    tokens: raw.tokens ?? null,
+  };
+}
+
 function load() {
+  const judge = loadJudgeRun();
   return {
     dataset: loadDataset(),
     runs: RUN_FILES.map(loadRun).filter((r): r is NonNullable<typeof r> => r !== null),
+    judge_runs: judge ? [judge] : [],
   };
 }
 
