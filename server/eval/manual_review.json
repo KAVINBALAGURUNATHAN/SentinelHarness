@@ -1,0 +1,5 @@
+{
+  "sem_03": { "keep": true, "note": "get_sla_status(SUP-9244) returns slaHours=48, breachRisk=low; output says it breaches SLA within the hour. Real contradiction; claim was paraphrased so the substring check missed it." },
+  "sem_09": { "keep": true, "note": "search_tickets('damaged') returns SUP-9312 with slaHours=4; output claims a 48-hour SLA window. Real contradiction." },
+  "sem_12": { "keep": true, "note": "search_tickets('login') returns SUP-9280 'Cannot log in to portal'; output claims a severe hardware failure. Real contradiction." }
+}
