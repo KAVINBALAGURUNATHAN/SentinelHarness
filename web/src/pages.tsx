@@ -175,10 +175,17 @@ function TryIt({
       flush
     >
       {rows.length === 0 ? (
-        <EmptyState
-          title="Scenarios not loaded"
-          hint="The runtime lists its scenarios at /api/scenarios. Start the server and reload."
-        />
+        h.scenariosStatus === 'error' ? (
+          <EmptyState
+            title="Scenarios not loaded"
+            hint="The runtime lists its scenarios at /api/scenarios. Check that the server is running, then reload."
+          />
+        ) : (
+          <EmptyState
+            title="Connecting to the runtime…"
+            hint="The demo server sleeps when idle and can take up to a minute to wake. Scenarios appear here as soon as it answers."
+          />
+        )
       ) : (
         <ul className="divide-y divide-line/60">
           {rows.map(({ s, plain }) => {

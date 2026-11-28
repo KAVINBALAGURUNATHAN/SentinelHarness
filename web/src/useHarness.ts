@@ -21,6 +21,8 @@ import type {
 export function useHarness() {
   const [health, setHealth] = useState<Health | null>(null);
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
+  // 'loading' also covers a free-tier host waking up (can take ~50 s).
+  const [scenariosStatus, setScenariosStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [runs, setRuns] = useState<Run[]>([]);
   const [audit, setAudit] = useState<Intervention[]>([]);
   const [totals, setTotals] = useState<Stats | null>(null);
@@ -50,7 +52,22 @@ export function useHarness() {
       .finally(() => {
         if (!done) setLoading(false);
       });
-    api.scenarios().then(setScenarios).catch(() => setScenarios([]));
+    // Retry while the server wakes up instead of reporting it missing on the first failure.
+    const loadScenarios = (attempt: number) => {
+      api
+        .scenarios()
+        .then((list) => {
+          if (done) return;
+          setScenarios(list);
+          setScenariosStatus('ready');
+        })
+        .catch(() => {
+          if (done) return;
+          if (attempt < 12) window.setTimeout(() => loadScenarios(attempt + 1), 5000);
+          else setScenariosStatus('error');
+        });
+    };
+    loadScenarios(0);
     api.runs().then(setRuns).catch(() => setRuns([]));
     api.audit().then(setAudit).catch(() => setAudit([]));
     api.stats().then(setTotals).catch(() => setTotals(null));
@@ -171,6 +188,7 @@ export function useHarness() {
   return {
     health,
     scenarios,
+    scenariosStatus,
     tools,
     runs,
     audit,
