@@ -4,6 +4,7 @@ import type { RouteId } from './App';
 import { Telemetry } from './controlroom';
 import { useUrlState } from './useUrlState';
 import { RunView } from './components/RunView';
+import { TestToolCall } from './components/TestToolCall';
 import {
   Badge,
   Button,
@@ -1065,6 +1066,7 @@ export function PolicyPage({ h }: { h: Harness }) {
         title="Policy"
         description="The rules every tool call is checked against before it runs. Changes apply to the next run; runs in flight keep the policy they started with."
       />
+      <TestToolCall tools={h.tools} />
       <section className="overflow-hidden rounded-md border border-line bg-panel">
         <header className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
           <div className="flex items-center gap-3">

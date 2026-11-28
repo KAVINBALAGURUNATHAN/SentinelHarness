@@ -263,3 +263,19 @@ export interface EvalSummary {
   } | null;
   runs: EvalRun[];
 }
+
+/** POST /api/check/preview — the same answer as /api/check, never recorded. */
+export interface CheckPreview {
+  checkId: string;
+  decision: 'allow' | 'deny' | 'escalate';
+  risk: 'none' | 'low' | 'medium' | 'high';
+  reason: string;
+  policy: string;
+  confidence: 'certain' | 'uncertain' | 'n/a';
+  gates: { gate: string; passed: boolean; detail?: string }[];
+  argIssues?: { field: string; expected: string; received: string; problem: string }[];
+  agentName: string;
+  toolName: string;
+  ts: number;
+  dryRun: true;
+}

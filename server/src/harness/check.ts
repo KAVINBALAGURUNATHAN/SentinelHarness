@@ -63,7 +63,18 @@ export interface CheckResult {
   ts: number;
 }
 
-export function checkAction(req: CheckRequest): CheckResult {
+export interface CheckOptions {
+  /**
+   * When false, the gates run exactly as they would otherwise but nothing is
+   * written to the audit store and no event is emitted. Used by the console's
+   * "Test a tool call" panel, so a visitor trying calls cannot fill the audit
+   * log or Needs review with experiments. Defaults to true.
+   */
+  record?: boolean;
+}
+
+export function checkAction(req: CheckRequest, opts: CheckOptions = {}): CheckResult {
+  const record = opts.record !== false;
   const policy = getRuntimePolicy();
   const tool = TOOLS[req.toolName];
   const gates: CheckGate[] = [];
@@ -76,6 +87,7 @@ export function checkAction(req: CheckRequest): CheckResult {
 
   const finish = (r: Omit<CheckResult, keyof typeof base | 'gates'>): CheckResult => {
     const result = { ...base, ...r, gates };
+    if (!record) return result;
     // Every answer lands in the same audit trail as a supervised run, so a
     // decision made for an external agent is as accountable as an internal one.
     const intervention = {

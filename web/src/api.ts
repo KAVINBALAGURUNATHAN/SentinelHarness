@@ -1,6 +1,7 @@
 import type {
   EvalSummary,
   ReviewDecision,
+  CheckPreview,
   Health,
   Intervention,
   PolicyValues,
@@ -60,6 +61,17 @@ export const api = {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ decision, reviewer: 'operator', note }),
+    }),
+  /** Dry-run a single proposed tool call. Records nothing. */
+  previewCheck: (body: {
+    toolName: string;
+    toolArguments?: Record<string, unknown>;
+    agentName?: string;
+  }) =>
+    json<CheckPreview>('/api/check/preview', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
     }),
   start: (scenario: string) =>
     json<{ runId: string }>('/api/runs', {

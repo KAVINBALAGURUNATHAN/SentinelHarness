@@ -94,6 +94,10 @@ The escalate row is why this is not a boolean endpoint. An integration offering
 only allow and deny forces every guess to become a verdict. Every check lands in
 the same audit trail as a supervised run.
 
+The Policy page's **Test a tool call** panel runs the same gates through
+`POST /api/check/preview`, a dry run that records nothing — so visitors can try
+calls without filling the audit log or Needs review.
+
 ### Status, stated plainly
 
 `freshworks-app/` contains the AI Action app — `actions.json`, the server

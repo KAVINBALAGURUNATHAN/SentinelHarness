@@ -582,6 +582,8 @@ cd server && npm run mcp:demo         # run the bundled MCP server standalone
 | `GET /api/policy` | live policy, shipped defaults, per-scenario overrides |
 | `PATCH /api/policy` | change the boundary; enforced on the next run |
 | `POST /api/policy/reset` | restore the shipped defaults |
+| `POST /api/check` | single-action decision for an external agent — `{ "toolName", "toolArguments" }`; recorded in the audit log; requires `X-Sentinel-Key` when `SENTINEL_API_KEY` is set |
+| `POST /api/check/preview` | identical gates, dry run: records nothing and emits no event, so it is open without the key; 16kb body, names up to 128 chars. Backs the Policy page's "Test a tool call" panel |
 | `GET /api/stream` | SSE feed of every harness event |
 
 ---

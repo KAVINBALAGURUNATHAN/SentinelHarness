@@ -31,6 +31,14 @@ export const RULE_PLAIN: Record<string, string> = {
   execution_error: 'The agent crashed part-way through.',
 };
 
+/** The gates a single-action check runs, in order, as /api/check names them. */
+export const GATE_PLAIN: Record<string, string> = {
+  tool_exists: 'Is the tool registered?',
+  not_destructive: 'Is it free of destructive effects?',
+  on_allowlist: 'Is it on the active allowlist?',
+  valid_arguments: "Do the arguments match the tool's schema?",
+};
+
 /** What each controller decision means. */
 export const INTERVENTION_PLAIN: Record<string, string> = {
   observe: 'Confirmed the agent recovered.',

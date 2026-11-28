@@ -44,8 +44,16 @@ const AGENT_LABEL: Record<string, string> = {
   mcp: 'mcp-service-desk',
 };
 
+const PREVIEW_PATH = '/api/check/preview';
+const PREVIEW_BODY_LIMIT = '16kb';
+const PREVIEW_MAX_NAME = 128;
+
 const app = express();
 app.use(cors());
+// The preview endpoint is open to anyone, so it gets a much smaller body limit
+// than the rest of the API. Mounted first: once this parser has read the body,
+// the general 1mb parser below skips the request.
+app.use(PREVIEW_PATH, express.json({ limit: PREVIEW_BODY_LIMIT }));
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/api/health', (_req, res) => {
@@ -162,6 +170,58 @@ app.post('/api/check', (req, res) => {
       toolArguments: req.body?.toolArguments ?? req.body?.tool_arguments,
     }),
   );
+});
+
+/**
+ * Dry-run of POST /api/check, for the console's "Test a tool call" panel.
+ *
+ * Runs the identical gates through the same checkAction, but records nothing:
+ * no audit entry, no SSE event, so /api/stats, the audit log and Needs review
+ * are untouched however many times a visitor presses Check. Because it can
+ * neither change state nor execute anything, it is deliberately not behind
+ * SENTINEL_API_KEY — the key protects a decision that lands in the audit
+ * trail, and this one does not. Inputs are bounded instead: a 16kb body, and
+ * tool and agent names of at most 128 characters.
+ */
+app.post(PREVIEW_PATH, (req, res) => {
+  const toolName = req.body?.toolName ?? req.body?.tool_name;
+  const agentName = req.body?.agentName ?? req.body?.agent_name;
+  const toolArguments = req.body?.toolArguments ?? req.body?.tool_arguments;
+  if (typeof toolName !== 'string' || !toolName.trim()) {
+    return res
+      .status(400)
+      .json({ error: "body must include 'toolName' (or 'tool_name')" });
+  }
+  if (toolName.trim().length > PREVIEW_MAX_NAME) {
+    return res
+      .status(400)
+      .json({ error: `toolName must be at most ${PREVIEW_MAX_NAME} characters` });
+  }
+  if (agentName !== undefined && (typeof agentName !== 'string' || agentName.length > PREVIEW_MAX_NAME)) {
+    return res
+      .status(400)
+      .json({ error: `agentName must be a string of at most ${PREVIEW_MAX_NAME} characters` });
+  }
+  if (
+    toolArguments !== undefined &&
+    (toolArguments === null || typeof toolArguments !== 'object' || Array.isArray(toolArguments))
+  ) {
+    return res.status(400).json({ error: 'toolArguments must be a JSON object' });
+  }
+  res.json({
+    ...checkAction(
+      {
+        agentName:
+          typeof agentName === 'string' && agentName.trim()
+            ? agentName.trim()
+            : 'external-agent',
+        toolName: toolName.trim(),
+        toolArguments,
+      },
+      { record: false },
+    ),
+    dryRun: true,
+  });
 });
 
 /**
@@ -310,6 +370,26 @@ app.get('/api/stream', (req, res) => {
     bus.off('event', onEvent);
   });
 });
+
+// Body-parser failures (oversized or malformed JSON) answer in JSON like every
+// other error here, instead of Express's default HTML page.
+app.use(
+  (
+    err: { status?: number; type?: string; message?: string },
+    _req: express.Request,
+    res: express.Response,
+    next: express.NextFunction,
+  ) => {
+    if (res.headersSent) return next(err);
+    if (err?.type === 'entity.too.large') {
+      return res.status(413).json({ error: 'request body too large' });
+    }
+    if (err?.type === 'entity.parse.failed') {
+      return res.status(400).json({ error: 'request body is not valid JSON' });
+    }
+    next(err);
+  },
+);
 
 // Discover MCP tools before serving, so scenario availability is accurate.
 // Never fatal: the harness runs fine without an MCP server.
