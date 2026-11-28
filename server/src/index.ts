@@ -302,10 +302,41 @@ app.get('/api/stream', (req, res) => {
 // Never fatal: the harness runs fine without an MCP server.
 await initMcp();
 
+/**
+ * Hosted demos start with an empty store (free hosting wipes local disk on
+ * every restart), which left Runs and Needs review blank. When the store is
+ * empty, supervise each deterministic sim_* scenario once. These are real
+ * supervised runs through the same path as POST /api/runs — no fabricated
+ * records — and they never call a model, so they cost nothing.
+ * Opt out with SENTINEL_SEED_DEMO=false.
+ */
+async function seedDemoRuns(): Promise<void> {
+  if (process.env.SENTINEL_SEED_DEMO === 'false') return;
+  if (auditStore.stats().runs > 0) return;
+  const seeds = SCENARIOS.filter((s) => !s.llm && (s.requiresMcp ? !!activeBridge : true));
+  console.log(`[sentinel] empty store: supervising ${seeds.length} simulated demo scenarios`);
+  for (const scenario of seeds) {
+    try {
+      await superviseRun({
+        runId: randomUUID(),
+        agentName: `${AGENT_LABEL[scenario.domain]} (simulated)`,
+        scenario: scenario.id,
+        task: scenario.task,
+        agent: scenario.build(),
+        policy: scenario.policy,
+      });
+    } catch (err) {
+      console.error(`[sentinel] demo seed ${scenario.id} failed:`, err);
+    }
+  }
+}
+
 const port = Number(process.env.PORT) || 8787;
 app.listen(port, () => {
   console.log(`[sentinel] harness listening on http://localhost:${port}`);
   console.log(
     `[sentinel] LLM: ${groqEnabled() ? `groq / ${GROQ_MODEL}` : 'offline simulation (no GROQ_API_KEY)'}`,
   );
+  // After listening, so health checks answer while the demo runs are supervised.
+  void seedDemoRuns();
 });
