@@ -415,7 +415,7 @@ function SystemStatus({ h }: { h: Harness }) {
   const rows: { label: string; value: ReactNode; title?: string }[] = [
     {
       label: 'Model',
-      value: health.llm ? <span className="mono">{health.llm.model}</span> : 'Simulated only',
+      value: health.llm ? <span className="mono">{health.llm.model.split('/').pop()}</span> : 'Simulated only',
       title: health.llm ? `${health.llm.provider} / ${health.llm.model}` : 'No model key configured',
     },
   ];
