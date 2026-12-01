@@ -124,6 +124,11 @@ export function policyChecks(call: ToolCall): PolicyCheck[] {
     fail: string;
   }[] = [
     {
+      kind: 'awaiting_approval',
+      pass: 'Run not paused for an approval',
+      fail: 'Refused: run paused awaiting approval of an earlier call',
+    },
+    {
       kind: 'redundant_call',
       pass: 'Not a redundant repeat',
       fail: 'Refused as a redundant repeat',
@@ -147,6 +152,11 @@ export function policyChecks(call: ToolCall): PolicyCheck[] {
       kind: 'invalid_args',
       pass: 'Arguments match the tool schema',
       fail: 'Arguments do NOT match the tool schema',
+    },
+    {
+      kind: 'approval_required',
+      pass: 'Needs no human approval to run',
+      fail: 'Irreversible — held for human approval',
     },
     {
       kind: 'tool_timeout',

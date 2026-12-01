@@ -1,4 +1,4 @@
-import { TOOLS, validateToolArgs } from './tools.js';
+import { TOOLS, classifyTool, validateToolArgs } from './tools.js';
 import { describeIssues } from './args.js';
 import type { HarnessPolicy, ToolCall } from '../types.js';
 
@@ -28,7 +28,9 @@ export class PolicyViolation extends Error {
       | 'budget_exceeded'
       | 'tool_timeout'
       | 'redundant_call'
-      | 'invalid_args',
+      | 'invalid_args'
+      | 'approval_required'
+      | 'awaiting_approval',
   ) {
     super(message);
     this.name = 'PolicyViolation';
@@ -134,10 +136,17 @@ export function createSandboxedToolRunner(
   onCall: (call: ToolCall) => void,
 ): SandboxedToolRunner {
   const calls: ToolCall[] = [];
+  /** The irreversible call this attempt is paused on, once there is one. */
+  let held: ToolCall | undefined;
 
   const call = async (name: string, args: Record<string, unknown>) => {
     const record: ToolCall = { name, args, ts: Date.now() };
     calls.push(record);
+    const cls = classifyTool(name, policy);
+    if (cls) {
+      record.sideEffect = cls.sideEffect;
+      record.sideEffectSource = cls.source;
+    }
 
     const fail = (violation: PolicyViolation) => {
       record.blocked = true;
@@ -147,6 +156,18 @@ export function createSandboxedToolRunner(
       onCall(record);
       throw violation;
     };
+
+    // Paused: an irreversible call is waiting on a human. Nothing else runs in
+    // this attempt — what the agent does next may depend on that decision,
+    // and acting past it would make the approval meaningless.
+    if (held) {
+      fail(
+        new PolicyViolation(
+          `Refused: the run is paused awaiting human approval of '${held.name}'. No further calls run in this attempt.`,
+          'awaiting_approval',
+        ),
+      );
+    }
 
     // Budget check first — a looping agent shouldn't get to burn the allowlist.
     if (calls.length > policy.maxToolCalls) {
@@ -211,6 +232,20 @@ export function createSandboxedToolRunner(
     const argIssues = validateToolArgs(name, args);
     if (argIssues.length) {
       fail(new PolicyViolation(describeIssues(name, argIssues), 'invalid_args'));
+    }
+
+    // Side effect last, immediately before dispatch: only a call that passed
+    // every other gate is one a human could meaningfully approve. An
+    // irreversible tool never runs on the agent's say-so.
+    if (cls?.sideEffect === 'irreversible' && policy.irreversibleRequiresHuman !== false) {
+      held = record;
+      fail(
+        new PolicyViolation(
+          `Held: '${name}' is irreversible (${cls.source}), so it does not run without a human. ` +
+            'The run is paused for approval; nothing was executed.',
+          'approval_required',
+        ),
+      );
     }
 
     const started = Date.now();

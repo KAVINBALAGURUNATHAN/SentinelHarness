@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { api } from '../api';
-import { GATE_PLAIN, RULE_PLAIN } from '../explain';
+import { GATE_PLAIN, RULE_PLAIN, SIDE_EFFECT_ORIGIN_PLAIN, SIDE_EFFECT_PLAIN } from '../explain';
 import type { CheckPreview, ToolInfo } from '../types';
 import { Button, Dot, type Tone } from './ui';
 
@@ -27,6 +27,8 @@ interface Preset {
   args: Record<string, unknown>;
   /** Must be in the live catalog for the preset to mean what it says. */
   needsTool: boolean;
+  /** Check against this scenario's policy rather than the active one. */
+  scenario?: string;
 }
 
 // Each preset was checked against the live decision path; the tool names are
@@ -67,6 +69,16 @@ const PRESETS: Preset[] = [
     args: { email: 'j.doe@example.com' },
     needsTool: true,
   },
+  {
+    // send_payment is on no default allowlist, so the preset checks it under
+    // the one scenario that permits it — otherwise the allowlist answers first.
+    id: 'irreversible',
+    label: 'Irreversible (needs approval)',
+    tool: 'send_payment',
+    args: { payee: 'priya@northwind-corp.com', amount: 640 },
+    needsTool: true,
+    scenario: 'sim_irreversible_payment',
+  },
 ];
 
 const FIELD =
@@ -85,8 +97,16 @@ function parseArgs(text: string): { value?: Record<string, unknown>; error?: str
   }
 }
 
-export function TestToolCall({ tools }: { tools: ToolInfo[] }) {
+export function TestToolCall({
+  tools,
+  contexts = [],
+}: {
+  tools: ToolInfo[];
+  /** Scenario ids whose own policy a call can be checked against. */
+  contexts?: string[];
+}) {
   const [tool, setTool] = useState(PRESETS[0].tool);
+  const [scenario, setScenario] = useState('');
   const [argsText, setArgsText] = useState(JSON.stringify(PRESETS[0].args, null, 2));
   const [agent, setAgent] = useState('');
   const [result, setResult] = useState<CheckPreview | null>(null);
@@ -110,7 +130,7 @@ export function TestToolCall({ tools }: { tools: ToolInfo[] }) {
   const known = tools.find((t) => t.name === tool.trim());
   const canCheck = !!tool.trim() && !parsed.error && !busy;
 
-  const run = async (name = tool, args = parsed.value) => {
+  const run = async (name = tool, args = parsed.value, ctx = scenario) => {
     if (!name.trim() || !args) return;
     const seq = ++reqSeq.current;
     setBusy(true);
@@ -120,6 +140,7 @@ export function TestToolCall({ tools }: { tools: ToolInfo[] }) {
         toolName: name.trim(),
         toolArguments: args,
         ...(agent.trim() ? { agentName: agent.trim() } : {}),
+        ...(ctx ? { scenario: ctx } : {}),
       });
       if (seq === reqSeq.current) setResult(r);
     } catch (err) {
@@ -141,7 +162,8 @@ export function TestToolCall({ tools }: { tools: ToolInfo[] }) {
     setTool(p.tool);
     setArgsText(JSON.stringify(p.args, null, 2));
     setActivePreset(p.id);
-    void run(p.tool, p.args);
+    setScenario(p.scenario ?? '');
+    void run(p.tool, p.args, p.scenario ?? '');
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -284,6 +306,29 @@ export function TestToolCall({ tools }: { tools: ToolInfo[] }) {
           </div>
 
           <div>
+            <label htmlFor="ttc-context" className="text-[12.5px] font-medium text-fg-2">
+              Check against
+            </label>
+            <select
+              id="ttc-context"
+              value={scenario}
+              onChange={(e) => {
+                setScenario(e.target.value);
+                setActivePreset(null);
+              }}
+              className={`${FIELD} mt-1 cursor-pointer`}
+              data-testid="ttc-context"
+            >
+              <option value="">Active policy</option>
+              {[...new Set([...contexts, ...(scenario ? [scenario] : [])])].map((id) => (
+                <option key={id} value={id}>
+                  Scenario {id}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
             <label htmlFor="ttc-agent" className="text-[12.5px] font-medium text-fg-2">
               Agent name <span className="font-normal text-fg-3">optional</span>
             </label>
@@ -365,6 +410,28 @@ function CheckResultView({ r }: { r: CheckPreview }) {
         </dd>
         <dt className="text-fg-3">Tool</dt>
         <dd className="mono min-w-0 truncate text-fg-2">{r.toolName}</dd>
+        {r.sideEffect && (
+          <>
+            <dt className="text-fg-3">Side effect</dt>
+            <dd className="min-w-0" data-testid="ttc-side-effect">
+              <span className="mono text-fg">{r.sideEffect.sideEffect}</span>
+              <span className="ml-2 text-fg-2">{r.sideEffect.source}</span>
+              <span className="block text-[12.5px] leading-snug text-fg-3">
+                {SIDE_EFFECT_PLAIN[r.sideEffect.sideEffect]}{' '}
+                {SIDE_EFFECT_ORIGIN_PLAIN[r.sideEffect.origin] &&
+                  `Class ${SIDE_EFFECT_ORIGIN_PLAIN[r.sideEffect.origin]}.`}
+              </span>
+            </dd>
+          </>
+        )}
+        {r.policyContext && (
+          <>
+            <dt className="text-fg-3">Policy</dt>
+            <dd className="mono min-w-0 truncate text-fg-2" data-testid="ttc-policy-context">
+              {r.policyContext}
+            </dd>
+          </>
+        )}
         <dt className="text-fg-3">Risk</dt>
         <dd className="text-fg-2">{r.risk}</dd>
         <dt className="text-fg-3">Confidence</dt>

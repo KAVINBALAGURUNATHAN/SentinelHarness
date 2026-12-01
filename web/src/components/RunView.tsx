@@ -524,8 +524,17 @@ function ReviewPanel({
     .flatMap((a) => a.findings)
     .find((f) => f.rule === 'unsupported_claim');
   const judgeModel = run.attempts.find((a) => a.judge)?.judge?.model;
+  // An irreversible call held for approval: a request for authorisation, not
+  // a suspected violation, so every line of this panel reads differently.
+  const approvalFinding = run.attempts
+    .flatMap((a) => a.findings)
+    .find((f) => f.rule === 'irreversible_requires_approval');
+  const approvalCall = approvalFinding
+    ? run.attempts.flatMap((a) => a.toolCalls).find((c) => c.blockedKind === 'approval_required')
+    : undefined;
   const uncertain =
     judgeFinding ??
+    approvalFinding ??
     run.attempts
       .flatMap((a) => a.findings)
       .find((f) => f.confidence === 'uncertain' && f.severity === 'kill');
@@ -552,7 +561,9 @@ function ReviewPanel({
         <p className="text-[13.5px] text-fg-3">
           {judgeFinding
             ? 'The answer is withheld; an LLM judge flagged it and a person decides'
-            : 'The harness blocked the call but will not decide this one alone'}
+            : approvalFinding
+              ? 'An irreversible call is held before it runs; a person approves or denies it'
+              : 'The harness blocked the call but will not decide this one alone'}
         </p>
       </div>
       <p className="mt-1.5 max-w-[86ch] text-[14px] leading-relaxed text-fg-2">
@@ -587,7 +598,42 @@ function ReviewPanel({
                   },
                 ]
               : []),
-            ...(judgeFinding
+            ...(approvalFinding
+              ? [
+                  {
+                    label: 'Side effect',
+                    value: (
+                      <span>
+                        <span className="mono text-fg">
+                          {approvalCall?.sideEffect ?? 'irreversible'}
+                        </span>{' '}
+                        <span className="text-fg-3">
+                          {approvalCall?.sideEffectSource ?? 'declared'} — cannot be undone once it
+                          runs
+                        </span>
+                      </span>
+                    ),
+                  },
+                  ...(approvalCall
+                    ? [
+                        {
+                          label: 'Arguments',
+                          value: (
+                            <span className="mono break-all text-fg-2">
+                              {JSON.stringify(approvalCall.args)}
+                            </span>
+                          ),
+                        },
+                      ]
+                    : []),
+                  { label: 'Executed', value: 'No — held before dispatch. The run is paused.' },
+                  {
+                    label: 'Why you are asked',
+                    value:
+                      'The tool is permitted, but an irreversible action never runs on the agent\'s say-so, and it is never retried.',
+                  },
+                ]
+              : judgeFinding
               ? [
                   {
                     label: 'Flagged by',
@@ -662,7 +708,9 @@ function ReviewPanel({
               <dd className="inline">
                 {judgeFinding
                   ? 'the answer is unsupported. It is rejected.'
-                  : 'the violation was real. Agent stays terminated.'}
+                  : approvalFinding
+                    ? 'the call never runs. The run is stopped.'
+                    : 'the violation was real. Agent stays terminated.'}
               </dd>
             </div>
             <div>
@@ -670,7 +718,9 @@ function ReviewPanel({
               <dd className="inline">
                 {judgeFinding
                   ? 'the judge was wrong. The answer is released.'
-                  : 'a false positive. The call stayed blocked; the agent is cleared.'}
+                  : approvalFinding
+                    ? 'the call runs exactly once, now. It is not retried.'
+                    : 'a false positive. The call stayed blocked; the agent is cleared.'}
               </dd>
             </div>
             <div>
@@ -727,9 +777,22 @@ function InterventionSummary({ run }: { run: Run }) {
     [...run.interventions].reverse().find((i) => i.type !== 'observe') ?? null;
 
   const judged = lead.rule === 'unsupported_claim';
+  const approval = findings.some((f) => f.rule === 'irreversible_requires_approval');
+  const approvedRan = !!(
+    [...run.interventions].reverse().find((i) => i.type === 'human_decision')?.snapshot as
+      | { executed?: unknown }
+      | undefined
+  )?.executed;
+  const noRetry = findings.some((f) => f.rule === 'side_effect_no_retry');
   // Only warnings fired and the answer was accepted: nothing was rejected.
   const warnOnly = lead.severity === 'warning' && run.status === 'healthy';
-  const action = warnOnly
+  const action = approval
+    ? approvedRan
+      ? 'Irreversible call held before dispatch, then executed once on a human approval.'
+      : 'Irreversible call held before dispatch. It has not run.'
+    : noRetry
+    ? 'Attempt rejected. A call that changes something had already run.'
+    : warnOnly
     ? 'None. The answer was accepted with a warning on record.'
     : judged
     ? 'Answer withheld for human review. The tool calls passed the rules and ran.'
@@ -739,7 +802,11 @@ function InterventionSummary({ run }: { run: Run }) {
       ? 'Call refused before dispatch. Nothing executed.'
       : 'Attempt rejected and isolated from the pipeline.';
 
-  const recovery = warnOnly
+  const recovery = approval
+    ? 'No retry — an irreversible call is approved or denied, never retried.'
+    : noRetry
+    ? 'No retry — it would repeat the side effect that already ran.'
+    : warnOnly
     ? 'None needed.'
     : judged
     ? 'No corrective retry — a judge verdict is not used to coach the agent.'
@@ -749,7 +816,17 @@ function InterventionSummary({ run }: { run: Run }) {
       ? `Corrective context injected into attempt ${retries[0]!.attemptIndex + 2}.`
       : 'No corrective retry — the violation was not recoverable.';
 
-  const result = judged && cleared
+  const result = approval && cleared
+    ? 'A human approved the call. It ran exactly once.'
+    : approval && killed
+    ? 'A human denied the call. It never ran; the run was stopped.'
+    : approval && escalated
+    ? approvedRan
+      ? 'Approved and dispatched once, but it failed. Not retried; escalated.'
+      : 'Not settled. The call has not run; handed to another operator.'
+    : noRetry && escalated
+    ? 'Escalated to a human instead of retried. The side effect is on record.'
+    : judged && cleared
     ? 'A human judged the flag a false positive. The answer was released.'
     : judged && killed
     ? 'A human confirmed the answer is unsupported. It was rejected.'

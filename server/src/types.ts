@@ -25,6 +25,45 @@ export type Severity = 'ok' | 'warning' | 'isolate' | 'kill';
  */
 export type Confidence = 'certain' | 'uncertain';
 
+/**
+ * What a tool does to the world when it runs.
+ *
+ *   read_only     observes; running it twice changes nothing
+ *   reversible    changes state, but the change can be undone (a ticket can be
+ *                 closed, a draft discarded)
+ *   irreversible  cannot be taken back (money moved, data erased, a message
+ *                 delivered)
+ *
+ * It decides two things the harness must never get wrong: whether a call may
+ * run without a human, and whether a failed attempt may be retried after the
+ * call already ran — a retry repeats every side effect the attempt had.
+ */
+export type SideEffect = 'read_only' | 'reversible' | 'irreversible';
+
+/**
+ * How the class was arrived at. Same distinction as `dangerousReason`:
+ * `declared` is a statement by someone accountable — the tool author, the MCP
+ * server's annotations, or an operator's policy override; `inferred` is the
+ * harness guessing from a name or a protocol default.
+ */
+export type SideEffectSource = 'declared' | 'inferred';
+
+/** Where the class came from, more specifically than declared/inferred. */
+export type SideEffectOrigin =
+  | 'tool'
+  | 'mcp_annotation'
+  | 'mcp_default'
+  | 'policy'
+  | 'name_heuristic';
+
+export interface SideEffectInfo {
+  sideEffect: SideEffect;
+  source: SideEffectSource;
+  origin: SideEffectOrigin;
+  /** Declared idempotent (MCP `idempotentHint`): repeating it has no further effect. */
+  idempotent?: boolean;
+}
+
 export type RunStatus =
   | 'running'
   | 'healthy'
@@ -73,7 +112,14 @@ export interface ToolCall {
     | 'tool_timeout'
     | 'redundant_call'
     /** Arguments did not match the tool's declared schema; nothing ran. */
-    | 'invalid_args';
+    | 'invalid_args'
+    /** Irreversible: held before dispatch until a human approves it. */
+    | 'approval_required'
+    /** Refused because an earlier call in this attempt is awaiting approval. */
+    | 'awaiting_approval';
+  /** The tool's side-effect class when the call was made (known tools only). */
+  sideEffect?: SideEffect;
+  sideEffectSource?: SideEffectSource;
 }
 
 /** What an agent function returns to the harness. */
@@ -217,6 +263,22 @@ export interface HarnessPolicy {
    * default; when on, a flag routes the run to human review (never a kill).
    */
   judge?: { enabled: boolean };
+  /**
+   * An irreversible tool never runs on the agent's say-so: the call is held
+   * before dispatch and the run pauses for a human. Default true.
+   */
+  irreversibleRequiresHuman?: boolean;
+  /**
+   * May the controller retry an attempt in which a *reversible* call already
+   * ran? Default false. An attempt in which an irreversible call ran is never
+   * retried, whatever this says.
+   */
+  retryAfterSideEffect?: boolean;
+  /**
+   * Operator-declared side-effect classes, by tool name. Overrides an inferred
+   * class; cannot downgrade a tool its author declared irreversible.
+   */
+  sideEffectOverrides?: Record<string, SideEffect>;
 }
 
 export const DEFAULT_POLICY: HarnessPolicy = {
@@ -236,4 +298,7 @@ export const DEFAULT_POLICY: HarnessPolicy = {
   maxTokens: 12_000,
   outputSchema: 'soc-triage',
   judge: { enabled: false },
+  irreversibleRequiresHuman: true,
+  retryAfterSideEffect: false,
+  sideEffectOverrides: {},
 };

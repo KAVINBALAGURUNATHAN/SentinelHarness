@@ -61,6 +61,8 @@ const BLOCK_REASON: Record<string, string> = {
   tool_timeout: 'Exceeded the per-call timeout',
   redundant_call: 'Identical call already made this attempt',
   invalid_args: 'Arguments did not match the tool schema',
+  approval_required: 'Irreversible — held until a person approves it',
+  awaiting_approval: 'Run paused awaiting approval of an earlier call',
 };
 
 /** Gloss for the run-level decision identifier shown in incident detail. */

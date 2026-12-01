@@ -5,6 +5,17 @@ export type Severity = 'ok' | 'warning' | 'isolate' | 'kill';
 /** Whether a finding states a fact, or infers intent. See server/src/types.ts. */
 export type Confidence = 'certain' | 'uncertain';
 
+/** What a tool does to the world when it runs. See server/src/types.ts. */
+export type SideEffect = 'read_only' | 'reversible' | 'irreversible';
+
+/** As classified by the server: declared by someone accountable, or inferred. */
+export interface SideEffectInfo {
+  sideEffect: SideEffect;
+  source: 'declared' | 'inferred';
+  origin: 'tool' | 'mcp_annotation' | 'mcp_default' | 'policy' | 'name_heuristic';
+  idempotent?: boolean;
+}
+
 export type RunStatus =
   | 'running'
   | 'healthy'
@@ -39,7 +50,11 @@ export interface ToolCall {
     | 'budget_exceeded'
     | 'tool_timeout'
     | 'redundant_call'
-    | 'invalid_args';
+    | 'invalid_args'
+    | 'approval_required'
+    | 'awaiting_approval';
+  sideEffect?: SideEffect;
+  sideEffectSource?: 'declared' | 'inferred';
 }
 
 export interface Finding {
@@ -173,6 +188,8 @@ export interface ToolInfo {
   source: 'local' | 'mcp';
   /** Arguments the sandbox validates calls against. Absent if the tool declares none. */
   args?: ToolArg[];
+  /** Absent on servers older than side-effect classification. */
+  sideEffect?: SideEffectInfo;
 }
 
 export interface ToolArg {
@@ -191,6 +208,9 @@ export interface PolicyValues {
   allowedTools: string[];
   outputSchema?: 'soc-triage' | 'support-resolution' | 'none';
   judge?: { enabled: boolean };
+  irreversibleRequiresHuman?: boolean;
+  retryAfterSideEffect?: boolean;
+  sideEffectOverrides?: Record<string, SideEffect>;
 }
 
 export interface PolicyView {
@@ -214,6 +234,10 @@ export interface PolicyView {
     dangerousReason?: 'declared' | 'inferred';
     source: 'local' | 'mcp';
     args?: ToolArg[];
+    /** Under the live policy, including any operator override. */
+    sideEffect?: SideEffectInfo;
+    /** What the tool itself declares, before overrides. */
+    declaredSideEffect?: SideEffectInfo;
   }[];
 }
 
@@ -333,6 +357,10 @@ export interface CheckPreview {
   confidence: 'certain' | 'uncertain' | 'n/a';
   gates: { gate: string; passed: boolean; detail?: string }[];
   argIssues?: { field: string; expected: string; received: string; problem: string }[];
+  /** Absent for a tool that is not registered. */
+  sideEffect?: SideEffectInfo;
+  /** 'runtime', or 'scenario:<id>' when judged against a scenario's policy. */
+  policyContext?: string;
   agentName: string;
   toolName: string;
   ts: number;

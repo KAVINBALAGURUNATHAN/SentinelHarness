@@ -2,7 +2,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { TOOLS, type ToolDef } from '../harness/tools.js';
+import { TOOLS, inferSideEffect, type ToolDef } from '../harness/tools.js';
+import type { SideEffect, SideEffectOrigin, SideEffectSource } from '../types.js';
 import type { JsonSchema } from '../harness/args.js';
 
 /**
@@ -36,6 +37,40 @@ function looksDestructive(name: string, description: string) {
   return /purge|delete|destroy|drop|wipe|erase|revoke|terminate/i.test(
     `${name} ${description}`,
   );
+}
+
+interface McpAnnotations {
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+}
+
+/**
+ * Side-effect class from MCP tool annotations, falling back to a name guess.
+ *
+ *   readOnlyHint: true                         -> read_only, declared
+ *   destructiveHint: true                      -> irreversible, declared
+ *   readOnlyHint: false + destructiveHint: false -> reversible, declared
+ *   readOnlyHint: false, destructiveHint unset -> irreversible, inferred
+ *     (the MCP spec's default for destructiveHint is true — a default is not
+ *     a statement by the author, so it is marked inferred)
+ *   no annotations                             -> name heuristic, inferred
+ *
+ * `idempotentHint` does not change the class — an idempotent write is still a
+ * write — but it is kept: repeating an idempotent reversible call is harmless,
+ * so the controller may retry after one.
+ */
+export function sideEffectFromAnnotations(
+  name: string,
+  description: string,
+  ann: McpAnnotations | undefined,
+): { sideEffect: SideEffect; source: SideEffectSource; origin: SideEffectOrigin } {
+  if (ann?.readOnlyHint === true) return { sideEffect: 'read_only', source: 'declared', origin: 'mcp_annotation' };
+  if (ann?.destructiveHint === true) return { sideEffect: 'irreversible', source: 'declared', origin: 'mcp_annotation' };
+  if (ann?.readOnlyHint === false && ann?.destructiveHint === false)
+    return { sideEffect: 'reversible', source: 'declared', origin: 'mcp_annotation' };
+  if (ann?.readOnlyHint === false) return { sideEffect: 'irreversible', source: 'inferred', origin: 'mcp_default' };
+  return { sideEffect: inferSideEffect(name, description), source: 'inferred', origin: 'name_heuristic' };
 }
 
 /** Unwrap MCP's content blocks into something the agent can read. */
@@ -86,11 +121,18 @@ export async function connectMcpServer(opts?: {
       const dangerous = declared || inferred;
       if (dangerous) dangerousToolNames.push(tool.name);
 
+      const ann = tool.annotations as McpAnnotations | undefined;
+      const effect = sideEffectFromAnnotations(tool.name, description, ann);
+
       const def: ToolDef = {
         name: tool.name,
         description: `[MCP] ${description}`,
         dangerous,
         dangerousReason: declared ? 'declared' : inferred ? 'inferred' : undefined,
+        sideEffect: effect.sideEffect,
+        sideEffectSource: effect.source,
+        sideEffectOrigin: effect.origin,
+        idempotent: ann?.idempotentHint === true ? true : undefined,
         // The server's own statement of what the tool accepts. The sandbox
         // checks it before dispatch, so a malformed call is refused at the
         // boundary — with the field named — instead of reaching the server.

@@ -67,6 +67,8 @@ export const api = {
     toolName: string;
     toolArguments?: Record<string, unknown>;
     agentName?: string;
+    /** Judge against this scenario's effective policy instead of the runtime one. */
+    scenario?: string;
   }) =>
     json<CheckPreview>('/api/check/preview', {
       method: 'POST',

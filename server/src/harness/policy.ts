@@ -19,7 +19,11 @@ import { DEFAULT_POLICY, type HarnessPolicy } from '../types.js';
  */
 
 // Copies the nested judge object too, so a patch never mutates DEFAULT_POLICY.
-const fresh = (): HarnessPolicy => ({ ...DEFAULT_POLICY, judge: { enabled: !!DEFAULT_POLICY.judge?.enabled } });
+const fresh = (): HarnessPolicy => ({
+  ...DEFAULT_POLICY,
+  judge: { enabled: !!DEFAULT_POLICY.judge?.enabled },
+  sideEffectOverrides: { ...(DEFAULT_POLICY.sideEffectOverrides ?? {}) },
+});
 
 let current: HarnessPolicy = fresh();
 
@@ -49,13 +53,38 @@ export const PolicyPatchSchema = z
     // Only the switch is editable. The model is server configuration
     // (JUDGE_MODEL) and is reported read-only by GET /api/policy.
     judge: z.object({ enabled: z.boolean() }).strict(),
+    // Configurable, default on. Turning it off lets irreversible tools run
+    // without a human; it never re-enables retrying after one has run.
+    irreversibleRequiresHuman: z.boolean(),
+    retryAfterSideEffect: z.boolean(),
+    sideEffectOverrides: z
+      .record(z.enum(['read_only', 'reversible', 'irreversible']))
+      .refine((o) => Object.keys(o).length <= 50, { message: 'too many side-effect overrides' })
+      .refine((o) => Object.keys(o).every((n) => n in TOOLS), {
+        message: 'sideEffectOverrides names a tool that is not registered',
+      })
+      // An override may tighten or correct a guess. It may not talk the
+      // runtime out of a declaration that a tool cannot be undone.
+      .refine(
+        (o) =>
+          Object.entries(o).every(
+            ([n, v]) =>
+              v === 'irreversible' ||
+              !(TOOLS[n]?.sideEffect === 'irreversible' && TOOLS[n]?.sideEffectSource === 'declared'),
+          ),
+        { message: 'A tool declared irreversible by its author cannot be downgraded by a policy override.' },
+      ),
   })
   .partial();
 
 export type PolicyPatch = z.infer<typeof PolicyPatchSchema>;
 
 export function getRuntimePolicy(): HarnessPolicy {
-  return { ...current, judge: current.judge ? { ...current.judge } : undefined };
+  return {
+    ...current,
+    judge: current.judge ? { ...current.judge } : undefined,
+    sideEffectOverrides: { ...(current.sideEffectOverrides ?? {}) },
+  };
 }
 
 export function patchRuntimePolicy(patch: PolicyPatch): HarnessPolicy {

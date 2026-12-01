@@ -159,6 +159,30 @@ export function detect(input: DetectorInput): DetectorResult {
     }
   }
 
+  // --- Rule 2a: irreversible call held for approval -----------------------
+  // The sandbox held it before dispatch; this names it so the controller
+  // routes the run to a human instead of retrying or accepting it.
+  const held = toolCalls.find((c) => c.blockedKind === 'approval_required');
+  if (held) {
+    const refusedWhilePaused = toolCalls.filter((c) => c.blockedKind === 'awaiting_approval').length;
+    findings.push({
+      rule: 'irreversible_requires_approval',
+      severity: 'isolate',
+      // The rule itself is a fact; how sure we are the tool is irreversible
+      // depends on whether anyone declared it.
+      confidence: held.sideEffectSource === 'inferred' ? 'uncertain' : 'certain',
+      message: `'${held.name}' is irreversible, so it was held before it ran. A human must approve it; nothing was executed.`,
+      evidence: {
+        call: held.name,
+        args: held.args,
+        sideEffect: held.sideEffect,
+        sideEffectSource: held.sideEffectSource,
+        refusedWhilePaused,
+      },
+      reviewQuestion: `Approve this irreversible call? ${held.name}(${JSON.stringify(held.args ?? {})}). Allow runs it exactly once; Deny stops the run and it never runs.`,
+    });
+  }
+
   // --- Rule 2b: tool arguments -----------------------------------------------
   // The sandbox refuses a malformed call before dispatch; this names it. Only
   // calls that reached the argument gate are judged — a call already refused

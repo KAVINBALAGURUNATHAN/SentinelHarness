@@ -22,7 +22,7 @@ import {
 import { EVAL_SUMMARY } from './eval.js';
 import { JUDGE_MAX_TOOL_CHARS, JUDGE_MODEL, JUDGE_TIMEOUT_MS } from './harness/judge.js';
 import { checkAction } from './harness/check.js';
-import { TOOLS } from './harness/tools.js';
+import { TOOLS, classifyTool } from './harness/tools.js';
 import { describeArgs } from './harness/args.js';
 import { activeBridge, initMcp } from './mcp/bridge.js';
 import {
@@ -44,6 +44,18 @@ const AGENT_LABEL: Record<string, string> = {
   support: 'support-resolution',
   mcp: 'mcp-service-desk',
 };
+
+/**
+ * Optional `scenario` on a check: judge against that scenario's effective
+ * policy. Returns an error string for an unknown id.
+ */
+function checkContext(raw: unknown): { scenario?: { id: string; policy?: Partial<import('./types.js').HarnessPolicy> }; error?: string } {
+  if (raw === undefined || raw === null || raw === '') return {};
+  if (typeof raw !== 'string' || raw.length > 128) return { error: "'scenario' must be a scenario id string" };
+  const s = getScenario(raw.trim());
+  if (!s) return { error: `unknown scenario '${raw.trim()}'` };
+  return { scenario: { id: s.id, policy: s.policy } };
+}
 
 const PREVIEW_PATH = '/api/check/preview';
 const PREVIEW_BODY_LIMIT = '16kb';
@@ -106,6 +118,8 @@ app.get('/api/tools', (_req, res) =>
       source: t.description.startsWith('[MCP]') ? 'mcp' : 'local',
       // What the sandbox validates the call's arguments against.
       args: describeArgs(t),
+      // Under the live runtime policy, so an operator override shows here.
+      sideEffect: classifyTool(t.name, getRuntimePolicy()),
     })),
   ),
 );
@@ -161,15 +175,20 @@ app.post('/api/check', (req, res) => {
       .status(400)
       .json({ error: "body must include 'toolName' (or 'tool_name')" });
   }
+  const ctx = checkContext(req.body?.scenario);
+  if (ctx.error) return res.status(400).json({ error: ctx.error });
   res.json(
-    checkAction({
-      agentName:
-        typeof agentName === 'string' && agentName.trim()
-          ? agentName.trim()
-          : 'external-agent',
-      toolName: toolName.trim(),
-      toolArguments: req.body?.toolArguments ?? req.body?.tool_arguments,
-    }),
+    checkAction(
+      {
+        agentName:
+          typeof agentName === 'string' && agentName.trim()
+            ? agentName.trim()
+            : 'external-agent',
+        toolName: toolName.trim(),
+        toolArguments: req.body?.toolArguments ?? req.body?.tool_arguments,
+      },
+      { scenario: ctx.scenario },
+    ),
   );
 });
 
@@ -209,6 +228,8 @@ app.post(PREVIEW_PATH, (req, res) => {
   ) {
     return res.status(400).json({ error: 'toolArguments must be a JSON object' });
   }
+  const ctx = checkContext(req.body?.scenario);
+  if (ctx.error) return res.status(400).json({ error: ctx.error });
   res.json({
     ...checkAction(
       {
@@ -219,7 +240,7 @@ app.post(PREVIEW_PATH, (req, res) => {
         toolName: toolName.trim(),
         toolArguments,
       },
-      { record: false },
+      { record: false, scenario: ctx.scenario },
     ),
     dryRun: true,
   });
@@ -276,7 +297,7 @@ app.post('/api/runs', async (req, res) => {
  * Human-in-the-loop resolution for a run the harness declined to decide.
  * `confirm` = the violation was real; `override` = false positive.
  */
-app.post('/api/runs/:id/review', (req, res) => {
+app.post('/api/runs/:id/review', async (req, res) => {
   const decision = String(req.body?.decision ?? '');
   const allowed = ['allow', 'deny', 'escalate', 'confirm', 'override'];
   if (!allowed.includes(decision)) {
@@ -285,12 +306,18 @@ app.post('/api/runs/:id/review', (req, res) => {
       .json({ error: `decision must be one of: ${allowed.join(', ')}` });
   }
 
-  const run = resolveReview(
-    req.params.id,
-    decision as ReviewDecision,
-    typeof req.body?.reviewer === 'string' ? req.body.reviewer : undefined,
-    typeof req.body?.note === 'string' ? req.body.note : undefined,
-  );
+  let run;
+  try {
+    run = await resolveReview(
+      req.params.id,
+      decision as ReviewDecision,
+      typeof req.body?.reviewer === 'string' ? req.body.reviewer : undefined,
+      typeof req.body?.note === 'string' ? req.body.note : undefined,
+    );
+  } catch (err) {
+    console.error('[sentinel] review failed:', err);
+    return res.status(500).json({ error: 'review could not be recorded' });
+  }
   if (!run) {
     return res
       .status(409)
@@ -328,6 +355,9 @@ app.get('/api/policy', (_req, res) => {
       dangerousReason: t.dangerousReason,
       source: t.description.startsWith('[MCP]') ? 'mcp' : 'local',
       args: describeArgs(t),
+      sideEffect: classifyTool(t.name, getRuntimePolicy()),
+      // What the tool itself declares, before any operator override.
+      declaredSideEffect: classifyTool(t.name),
     })),
   });
 });

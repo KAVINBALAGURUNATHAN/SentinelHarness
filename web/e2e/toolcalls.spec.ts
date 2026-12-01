@@ -23,7 +23,10 @@ test('policy checks never claim a gate passed when it did not run', async ({
   const text = (await items.allInnerTexts()).join('\n');
 
   // The failing gate must read in the negative, and carry its evidence.
-  expect(text).toMatch(/NOT on the allowlist|does NOT exist|Refused as|Exceeded the/);
+  // An irreversible call held for approval is refused too, in its own words.
+  expect(text).toMatch(
+    /NOT on the allowlist|does NOT exist|Refused as|Exceeded the|held for human approval|Refused: run paused/,
+  );
 
   // Gates after the failure must be marked unevaluated, never ticked.
   if (text.includes('Not evaluated')) {

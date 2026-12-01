@@ -33,6 +33,26 @@ export const RULE_PLAIN: Record<string, string> = {
     "An LLM judge read the answer against the tool results and found a claim they do not support. It is a model's opinion, so a human decides.",
   judge_unavailable:
     'The optional LLM judge returned no usable verdict, so only the rules checked this answer.',
+  irreversible_requires_approval:
+    'The agent asked for a tool that cannot be undone. It was held before it ran, and a person must approve it; if they do, it runs exactly once.',
+  side_effect_no_retry:
+    'The attempt failed after a call that changed something had already run. Retrying would run it again, so a person was asked instead.',
+};
+
+/** The three side-effect classes, in plain English. */
+export const SIDE_EFFECT_PLAIN: Record<string, string> = {
+  read_only: 'Only reads. Safe to run and to retry.',
+  reversible: 'Changes something that can be undone. Not retried automatically once it has run.',
+  irreversible: 'Cannot be undone. Never runs without a person approving it.',
+};
+
+/** Where a side-effect class came from. */
+export const SIDE_EFFECT_ORIGIN_PLAIN: Record<string, string> = {
+  tool: 'declared by the tool author',
+  mcp_annotation: 'declared by the MCP server',
+  mcp_default: 'MCP default for a non-read-only tool',
+  policy: 'set by an operator override',
+  name_heuristic: 'guessed from the tool name',
 };
 
 /** The gates a single-action check runs, in order, as /api/check names them. */
@@ -41,6 +61,7 @@ export const GATE_PLAIN: Record<string, string> = {
   not_destructive: 'Is it free of destructive effects?',
   on_allowlist: 'Is it on the active allowlist?',
   valid_arguments: "Do the arguments match the tool's schema?",
+  no_irreversible_effect: 'Can it run without a person approving it?',
 };
 
 /** What each controller decision means. */
@@ -128,6 +149,44 @@ export function narrateRun(run: Run): string {
   }
 
   // A hold raised by the optional LLM judge is about the answer, not a call.
+  // A hold on an irreversible call is a request for authorisation, not a
+  // suspected violation — told differently at every stage.
+  const approvalCall = run.attempts
+    .flatMap((a) => a.toolCalls)
+    .find((c) => c.blockedKind === 'approval_required');
+  if (approvalCall) {
+    const decision = [...run.interventions].reverse().find((i) => i.type === 'human_decision');
+    const ran = !!(decision?.snapshot as { executed?: unknown } | undefined)?.executed;
+    if (run.status === 'review') {
+      return (
+        `The agent asked to call ${approvalCall.name}, which cannot be undone. ` +
+        'It is permitted, but never on the agent\'s say-so: the harness held it before it ran and paused the run. A person must approve it — Allow runs it exactly once, Deny stops the run.'
+      );
+    }
+    if (run.status === 'cleared') {
+      return `The agent asked to call ${approvalCall.name}, which cannot be undone, and the harness held it. A person approved it, and it was executed exactly once. The approval is recorded against them.`;
+    }
+    if (run.status === 'killed') {
+      return `The agent asked to call ${approvalCall.name}, which cannot be undone, and the harness held it. A person denied it, so it never ran and the run was stopped.`;
+    }
+    if (run.status === 'escalated') {
+      return ran
+        ? `A person approved ${approvalCall.name} and it was dispatched once, but it failed. It was not retried, because it may already have taken effect.`
+        : `The agent asked to call ${approvalCall.name}, which cannot be undone, and the harness held it. It has not run; the decision was handed to another operator.`;
+    }
+  }
+
+  const noRetry = run.attempts.flatMap((a) => a.findings).find((f) => f.rule === 'side_effect_no_retry');
+  if (noRetry && run.status === 'escalated') {
+    const executed = ((noRetry.evidence as { executed?: { name: string }[] } | undefined)?.executed ?? [])
+      .map((e) => e.name)
+      .join(', ');
+    return (
+      `The agent's attempt failed after ${executed || 'a call that changes something'} had already run. ` +
+      'A retry would run that call again, so the harness did not retry: it escalated to a human and recorded the side effect that already happened.'
+    );
+  }
+
   const judgeHold = run.attempts.some((a) => a.findings.some((f) => f.rule === 'unsupported_claim'));
   if (judgeHold && (run.status === 'review' || run.status === 'cleared')) {
     const model = run.attempts.find((a) => a.judge)?.judge?.model;

@@ -26,7 +26,13 @@ import {
   ms,
   shortId,
 } from './components/ui';
-import { INTERVENTION_PLAIN, RULE_PLAIN, narrateRun } from './explain';
+import {
+  INTERVENTION_PLAIN,
+  RULE_PLAIN,
+  SIDE_EFFECT_ORIGIN_PLAIN,
+  SIDE_EFFECT_PLAIN,
+  narrateRun,
+} from './explain';
 import type { Harness } from './useHarness';
 import type {
   Intervention,
@@ -971,6 +977,39 @@ function PinnedNote({
 const INPUT =
   'tnum h-[28px] rounded border border-line bg-canvas px-2 text-[13px] text-fg outline-none transition-colors hover:border-line-strong focus:border-line-strong focus-visible:ring-1 focus-visible:ring-info';
 
+/** An on/off switch with the shipped default shown once it differs. */
+function ToggleRow({
+  on,
+  fallback,
+  onChange,
+  testId,
+}: {
+  on: boolean;
+  fallback: boolean;
+  onChange: (v: boolean) => void;
+  testId: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <label className="flex h-7 cursor-pointer items-center gap-2.5">
+        <input
+          type="checkbox"
+          role="switch"
+          aria-checked={on}
+          data-testid={testId}
+          checked={on}
+          onChange={(e) => onChange(e.target.checked)}
+          className="accent-info"
+        />
+        <span className="text-[13px] text-fg">{on ? 'On' : 'Off'}</span>
+      </label>
+      {on !== fallback && (
+        <span className="text-[12.5px] text-fg-3">changed · default {fallback ? 'on' : 'off'}</span>
+      )}
+    </div>
+  );
+}
+
 /** A group of settings rows under a sentence-case heading. */
 function PolicyGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -1066,7 +1105,7 @@ export function PolicyPage({ h }: { h: Harness }) {
         title="Policy"
         description="The rules every tool call is checked against before it runs. Changes apply to the next run; runs in flight keep the policy they started with."
       />
-      <TestToolCall tools={h.tools} />
+      <TestToolCall tools={h.tools} contexts={view.overrides.allowedTools ?? []} />
       <section className="overflow-hidden rounded-md border border-line bg-panel">
         <header className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
           <div className="flex items-center gap-3">
@@ -1171,6 +1210,94 @@ export function PolicyPage({ h }: { h: Harness }) {
             </p>
           </FieldRow>
         </PolicyGroup>
+
+        {view.tools.some((t) => t.sideEffect) && (
+          <PolicyGroup title="Side effects">
+            <FieldRow
+              label="Irreversible tools need a person"
+              hint="An irreversible call is held before it runs and the run pauses. Allow runs it exactly once; Deny stops the run"
+              note={
+                <p className="mt-1.5 text-[12.5px] leading-snug text-fg-3">
+                  <span className="mono text-fg-2">irreversible_requires_approval</span>{' '}
+                  {RULE_PLAIN.irreversible_requires_approval}
+                </p>
+              }
+            >
+              <ToggleRow
+                testId="toggle-irreversible-human"
+                on={draft.irreversibleRequiresHuman !== false}
+                fallback={d.irreversibleRequiresHuman !== false}
+                onChange={(v) => set('irreversibleRequiresHuman', v)}
+              />
+            </FieldRow>
+            <FieldRow
+              label="Retry after a reversible side effect"
+              hint="Whether a failed attempt may be retried after a reversible call already ran. An attempt in which an irreversible call ran is never retried"
+              note={
+                <p className="mt-1.5 text-[12.5px] leading-snug text-fg-3">
+                  <span className="mono text-fg-2">side_effect_no_retry</span>{' '}
+                  {RULE_PLAIN.side_effect_no_retry}
+                </p>
+              }
+            >
+              <ToggleRow
+                testId="toggle-retry-after-side-effect"
+                on={!!draft.retryAfterSideEffect}
+                fallback={!!d.retryAfterSideEffect}
+                onChange={(v) => set('retryAfterSideEffect', v)}
+              />
+            </FieldRow>
+            <FieldRow
+              label="Tool classes"
+              hint="What each registered tool does when it runs, and who said so"
+            >
+              <ul
+                className="overflow-hidden rounded border border-line"
+                data-testid="side-effect-classes"
+              >
+                {view.tools
+                  .filter((t) => t.sideEffect)
+                  .map((t) => {
+                    const se = t.sideEffect!;
+                    return (
+                      <li
+                        key={t.name}
+                        data-testid={`side-effect-${t.name}`}
+                        className="-mb-px grid min-h-8 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line/60 px-2.5 py-1 sm:grid-cols-[minmax(0,12rem)_7.5rem_minmax(0,1fr)]"
+                      >
+                        <span className="mono truncate text-[13px] text-fg-2">{t.name}</span>
+                        <span className="flex items-center gap-2 text-[13px]">
+                          <Dot
+                            tone={
+                              se.sideEffect === 'irreversible'
+                                ? 'danger'
+                                : se.sideEffect === 'reversible'
+                                  ? 'warn'
+                                  : 'neutral'
+                            }
+                          />
+                          <span className="mono text-fg">{se.sideEffect}</span>
+                        </span>
+                        <span className="col-span-2 text-[12.5px] text-fg-3 sm:col-span-1">
+                          <span className="text-fg-2">{se.source}</span>
+                          {SIDE_EFFECT_ORIGIN_PLAIN[se.origin] &&
+                            ` · ${SIDE_EFFECT_ORIGIN_PLAIN[se.origin]}`}
+                          {se.idempotent && ' · idempotent'}
+                          {t.source === 'mcp' && ' · MCP'}
+                        </span>
+                      </li>
+                    );
+                  })}
+              </ul>
+              <p className="mt-2 max-w-[80ch] text-[12.5px] leading-relaxed text-fg-3">
+                <span className="mono text-fg-2">read_only</span> {SIDE_EFFECT_PLAIN.read_only}{' '}
+                <span className="mono text-fg-2">reversible</span> {SIDE_EFFECT_PLAIN.reversible}{' '}
+                <span className="mono text-fg-2">irreversible</span>{' '}
+                {SIDE_EFFECT_PLAIN.irreversible}
+              </p>
+            </FieldRow>
+          </PolicyGroup>
+        )}
 
         {view.tools.some((t) => t.args) && (
           <PolicyGroup title="Argument validation">

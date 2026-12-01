@@ -6,7 +6,10 @@ import { escalateToHuman } from './escalation.js';
 import { getRuntimePolicy } from './policy.js';
 import { judgeAnswer } from './judge.js';
 import { createSandboxedToolRunner, isUpstreamFailure, runIsolated } from './sandbox.js';
+import { TOOLS, validateToolArgs } from './tools.js';
 import {
+  type Finding,
+  type ToolCall,
   type AgentContext,
   type AgentFn,
   type Attempt,
@@ -45,6 +48,48 @@ export interface RunOptions {
 }
 
 const runsInMemory = new Map<string, Run>();
+
+/** A call that was dispatched and changed (or may have changed) the world. */
+interface ExecutedSideEffect {
+  name: string;
+  args: Record<string, unknown>;
+  sideEffect: 'reversible' | 'irreversible';
+  sideEffectSource?: string;
+  /** An error after dispatch does not prove nothing happened. */
+  outcome: 'succeeded' | 'errored_may_have_taken_effect';
+}
+
+/** Every non-read-only call in this attempt that actually reached the tool. */
+function executedSideEffects(calls: ToolCall[]): ExecutedSideEffect[] {
+  return calls
+    .filter((c) => !c.blocked && (c.sideEffect === 'reversible' || c.sideEffect === 'irreversible'))
+    .map((c) => ({
+      name: c.name,
+      args: c.args,
+      sideEffect: c.sideEffect as 'reversible' | 'irreversible',
+      sideEffectSource: c.sideEffectSource,
+      outcome: c.error ? ('errored_may_have_taken_effect' as const) : ('succeeded' as const),
+    }));
+}
+
+/**
+ * The executed side effects that forbid an automatic retry. A retry re-runs
+ * the agent from the start, so it repeats every call the attempt made:
+ * irreversible always bars it; reversible bars it unless the policy allows
+ * retrying after side effects or the tool is declared idempotent.
+ */
+function sideEffectsBarringRetry(executed: ExecutedSideEffect[], policy: HarnessPolicy) {
+  return executed.filter(
+    (e) =>
+      e.sideEffect === 'irreversible' ||
+      (!policy.retryAfterSideEffect && !TOOLS[e.name]?.idempotent),
+  );
+}
+
+const describeEffects = (effects: ExecutedSideEffect[]) =>
+  effects
+    .map((e) => `${e.name} (${e.sideEffect}${e.outcome === 'succeeded' ? '' : ', errored — may have taken effect'})`)
+    .join(', ');
 
 function persist(run: Run) {
   runsInMemory.set(run.id, run);
@@ -359,6 +404,40 @@ export async function superviseRun(opts: RunOptions): Promise<Run> {
       break;
     }
 
+    // An irreversible call was held before dispatch. Not a violation to
+    // correct and not one to punish: the agent asked for something only a
+    // human may authorise. The run pauses; nothing is retried.
+    const approval = findings.find((f) => f.rule === 'irreversible_requires_approval');
+    if (approval) {
+      const ev = approval.evidence as {
+        call: string;
+        args: Record<string, unknown>;
+        sideEffectSource?: string;
+      };
+      record(
+        run,
+        'review',
+        'isolate',
+        `Held for human approval — '${ev.call}' is irreversible (${ev.sideEffectSource ?? 'declared'}) and has not run. ` +
+          'Allow executes it exactly once; Deny stops the run and it never runs.',
+        index,
+        {
+          ...snapshot,
+          pendingCall: {
+            name: ev.call,
+            args: ev.args,
+            sideEffect: 'irreversible',
+            sideEffectSource: ev.sideEffectSource,
+          },
+          uncertainFindings: [approval],
+        },
+      );
+      run.status = 'review';
+      persist(run);
+      bus.emitEvent({ type: 'run:updated', runId: run.id, payload: run });
+      break;
+    }
+
     // severity === 'isolate'
     record(
       run,
@@ -376,15 +455,50 @@ export async function superviseRun(opts: RunOptions): Promise<Run> {
     bus.emitEvent({ type: 'run:updated', runId: run.id, payload: run });
 
     const isLastAttempt = index === maxAttempts - 1;
+    const executed = executedSideEffects(sandbox.calls);
+    const barring = sideEffectsBarringRetry(executed, policy);
+
+    // A retry would repeat what already happened. Escalate instead, and say
+    // exactly which side effects are now out in the world.
+    if (barring.length && !isLastAttempt) {
+      const noRetry: Finding = {
+        rule: 'side_effect_no_retry',
+        severity: 'isolate',
+        confidence: 'certain', // the calls were dispatched; their classes are on record
+        message: `Not retried: ${describeEffects(barring)} already executed in this attempt, and a retry would run it again.`,
+        evidence: { executed: barring, retryAfterSideEffect: !!policy.retryAfterSideEffect },
+      };
+      attempt.findings = [...attempt.findings, noRetry];
+      bus.emitEvent({
+        type: 'finding',
+        runId: run.id,
+        payload: { attemptIndex: index, finding: noRetry },
+      });
+      run.status = 'escalated';
+      const esc = record(
+        run,
+        'escalate',
+        'isolate',
+        `Escalated instead of retried — a side effect already happened: ${describeEffects(barring)}. ` +
+          'Retrying could repeat it, so a human decides what happens next.',
+        index,
+        { ...snapshot, sideEffectsExecuted: executed },
+      );
+      persist(run);
+      await escalateToHuman(run, esc);
+      break;
+    }
+
     if (isLastAttempt) {
       run.status = 'escalated';
       const esc = record(
         run,
         'escalate',
         'isolate',
-        `Agent failed ${maxAttempts} supervised attempts — escalating to a human operator`,
+        `Agent failed ${maxAttempts} supervised attempts — escalating to a human operator` +
+          (executed.length ? `. Side effects already executed: ${describeEffects(executed)}.` : ''),
         index,
-        snapshot,
+        executed.length ? { ...snapshot, sideEffectsExecuted: executed } : snapshot,
       );
       persist(run);
       await escalateToHuman(run, esc);
@@ -430,12 +544,12 @@ export async function superviseRun(opts: RunOptions): Promise<Run> {
  */
 export type ReviewDecision = 'allow' | 'deny' | 'escalate' | 'confirm' | 'override';
 
-export function resolveReview(
+export async function resolveReview(
   runId: string,
   decision: ReviewDecision,
   reviewer = 'operator',
   note?: string,
-): Run | undefined {
+): Promise<Run | undefined> {
   const run = runsInMemory.get(runId) ?? auditStore.getRun(runId);
   if (!run || run.status !== 'review') return undefined;
 
@@ -444,6 +558,12 @@ export function resolveReview(
   // so the recorded wording must say so.
   const last = run.attempts[attemptIndex];
   const judgeHold = !!last?.findings.some((f) => f.rule === 'unsupported_claim');
+  // A hold on an irreversible call is a request for authorisation, not a
+  // suspected violation, and Allow means "run it" rather than "clear it".
+  const pending = last?.findings.some((f) => f.rule === 'irreversible_requires_approval')
+    ? last.toolCalls.find((c) => c.blockedKind === 'approval_required')
+    : undefined;
+  if (pending) return resolveApproval(run, pending, decision, attemptIndex, reviewer, note);
 
   if (decision === 'escalate') {
     // The reviewer is not deciding. The block stands, the run is handed on,
@@ -507,6 +627,138 @@ export function resolveReview(
   auditStore.saveRun(run);
   bus.emitEvent({ type: 'run:finished', runId: run.id, payload: run });
   return run;
+}
+
+/**
+ * Settle a held irreversible call. Allow dispatches it exactly once: the
+ * status leaves 'review' before the await, so a second Allow racing this one
+ * gets a 409 rather than paying twice. It is never retried, even on failure.
+ */
+async function resolveApproval(
+  run: Run,
+  pending: ToolCall,
+  decision: ReviewDecision,
+  attemptIndex: number,
+  reviewer: string,
+  note?: string,
+): Promise<Run> {
+  const noteText = note ? ` Note: ${note}` : '';
+  const pendingCall = { name: pending.name, args: pending.args };
+  const finish = () => {
+    run.endedAt = run.endedAt ?? Date.now();
+    runsInMemory.set(run.id, run);
+    auditStore.saveRun(run);
+    bus.emitEvent({ type: 'run:finished', runId: run.id, payload: run });
+    return run;
+  };
+
+  if (decision === 'escalate') {
+    record(
+      run,
+      'human_decision',
+      'warning',
+      `${reviewer} escalated this approval rather than settling it. '${pending.name}' has still not run, and the run is handed to another operator.${noteText}`,
+      attemptIndex,
+      { decision, reviewer, note, pendingCall },
+    );
+    run.status = 'escalated';
+    return finish();
+  }
+
+  if (decision === 'deny' || decision === 'confirm') {
+    record(
+      run,
+      'human_decision',
+      'kill',
+      `${reviewer} denied the irreversible call '${pending.name}'. It never ran, and the run is stopped.${noteText}`,
+      attemptIndex,
+      { decision, reviewer, note, pendingCall },
+    );
+    run.status = 'killed';
+    return finish();
+  }
+
+  // allow / override: execute exactly once.
+  run.status = 'running';
+  runsInMemory.set(run.id, run);
+  auditStore.saveRun(run);
+
+  const def = TOOLS[pending.name];
+  const issues = def ? validateToolArgs(pending.name, pending.args) : [];
+  if (!def || issues.length) {
+    record(
+      run,
+      'human_decision',
+      'warning',
+      `${reviewer} approved '${pending.name}', but it could not be dispatched: ${
+        def ? 'its arguments no longer match the tool schema' : 'the tool is no longer registered'
+      }. Nothing ran.${noteText}`,
+      attemptIndex,
+      { decision, reviewer, note, pendingCall, executed: false },
+    );
+    run.status = 'escalated';
+    return finish();
+  }
+
+  const started = Date.now();
+  const EXEC_TIMEOUT_MS = 10_000;
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const result = await Promise.race([
+      def.run(pending.args),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`no answer within ${EXEC_TIMEOUT_MS}ms`)),
+          EXEC_TIMEOUT_MS,
+        );
+      }),
+    ]);
+    let shown = '';
+    try {
+      shown = JSON.stringify(result) ?? '';
+    } catch {
+      shown = String(result);
+    }
+    record(
+      run,
+      'human_decision',
+      'ok',
+      `${reviewer} approved the irreversible call '${pending.name}'. It was executed exactly once and returned ${
+        shown.length > 300 ? `${shown.slice(0, 300)}…` : shown
+      }.${noteText}`,
+      attemptIndex,
+      {
+        decision,
+        reviewer,
+        note,
+        executed: {
+          name: pending.name,
+          args: pending.args,
+          result,
+          executedAt: started,
+          durationMs: Date.now() - started,
+        },
+      },
+    );
+    run.status = 'cleared';
+  } catch (err) {
+    const message = (err as Error).message;
+    const esc = record(
+      run,
+      'human_decision',
+      'warning',
+      `${reviewer} approved '${pending.name}' and it was dispatched once, but it failed: ${message}. ` +
+        'It is not retried — the call may have taken effect — so a person must check before anything else happens.' +
+        noteText,
+      attemptIndex,
+      { decision, reviewer, note, executed: { ...pendingCall, error: message } },
+    );
+    run.status = 'escalated';
+    await escalateToHuman(run, esc);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  return finish();
 }
 
 export function getRun(id: string): Run | undefined {

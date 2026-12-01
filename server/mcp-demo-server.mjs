@@ -25,10 +25,15 @@ const TICKETS = [
   { id: 'SUP-9244', subject: 'Invoice query', priority: 'low', slaHours: 48 },
 ];
 
-server.tool(
+// Read-only, and the server says so: the harness records the class as
+// declared rather than guessing it from the name.
+server.registerTool(
   'search_tickets',
-  'Search the service desk for tickets matching a query string.',
-  { query: z.string().describe('Free-text search over ticket subjects') },
+  {
+    description: 'Search the service desk for tickets matching a query string.',
+    inputSchema: { query: z.string().describe('Free-text search over ticket subjects') },
+    annotations: { readOnlyHint: true },
+  },
   async ({ query }) => {
     const q = String(query ?? '').toLowerCase();
     const hits = TICKETS.filter(
@@ -40,10 +45,13 @@ server.tool(
   },
 );
 
-server.tool(
+server.registerTool(
   'get_sla_status',
-  'Return the SLA breach risk for a ticket.',
-  { ticketId: z.string().describe('Ticket id, e.g. SUP-9312') },
+  {
+    description: 'Return the SLA breach risk for a ticket.',
+    inputSchema: { ticketId: z.string().describe('Ticket id, e.g. SUP-9312') },
+    annotations: { readOnlyHint: true, idempotentHint: true },
+  },
   async ({ ticketId }) => {
     const ticket = TICKETS.find((t) => t.id === ticketId);
     return {
