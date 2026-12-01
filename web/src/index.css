@@ -190,3 +190,55 @@ body {
 .beam {
   position: relative;
 }
+
+/* Story rows: a row that arrives while the timeline is on screen (a live SSE
+   step, or a replay step) settles in over 180ms so the eye finds it. Nothing
+   moves for anyone who asked for reduced motion. */
+@keyframes story-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .story-enter {
+    animation: story-enter 180ms ease-out both;
+  }
+}
+
+/* Replay scrubber: a hairline track and a small neutral thumb. */
+.scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+.scrubber::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 2px;
+  background: var(--color-line-strong);
+}
+.scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 10px;
+  height: 10px;
+  margin-top: -4px;
+  border-radius: 9999px;
+  background: var(--color-fg-2);
+}
+.scrubber::-moz-range-track {
+  height: 2px;
+  background: var(--color-line-strong);
+}
+.scrubber::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--color-fg-2);
+}

@@ -39,6 +39,21 @@ export const RULE_PLAIN: Record<string, string> = {
     'The attempt failed after a call that changed something had already run. Retrying would run it again, so a person was asked instead.',
 };
 
+/**
+ * Why the sandbox refused a call, keyed by the `blockedKind` it recorded.
+ * Shared by the tool-call inspector and the run story so both say the same.
+ */
+export const BLOCK_KIND_PLAIN: Record<string, string> = {
+  disallowed_tool: 'Outside the run policy allowlist',
+  unknown_tool: 'No such tool in the registry',
+  budget_exceeded: 'Tool-call budget already spent',
+  tool_timeout: 'Exceeded the per-call timeout',
+  redundant_call: 'Identical call already made this attempt',
+  invalid_args: 'Arguments did not match the tool schema',
+  approval_required: 'Irreversible — held until a person approves it',
+  awaiting_approval: 'Run paused awaiting approval of an earlier call',
+};
+
 /** The three side-effect classes, in plain English. */
 export const SIDE_EFFECT_PLAIN: Record<string, string> = {
   read_only: 'Only reads. Safe to run and to retry.',

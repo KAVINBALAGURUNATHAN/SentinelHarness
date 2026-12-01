@@ -7,37 +7,30 @@ import {
   Dot,
   EmptyState,
   RawJson,
-  SEVERITY_TONE,
   STATUS_LABEL,
   STATUS_TONE,
   HeaderStats,
-  PageHeader,
   SearchInput,
   Section,
   Segmented,
-  Select,
   StatusIndicator,
   Toolbar,
   ToolbarSpacer,
   clockTime,
   ms,
-  relTime,
   shortId,
 } from './components/ui';
-import { INTERVENTION_PLAIN, RULE_PLAIN, narrateRun } from './explain';
+import { BLOCK_KIND_PLAIN, RULE_PLAIN } from './explain';
 import {
   type FlatToolCall,
-  type Incident,
   type Window,
   bucketRuns,
   deriveAgents,
-  deriveIncidents,
   flattenToolCalls,
   policyChecks,
   ruleTriggerCounts,
 } from './derive';
 import type { Harness } from './useHarness';
-import { useUrlState } from './useUrlState';
 
 /**
  * Console screens built on the derivation layer.
@@ -54,25 +47,7 @@ const DECISION_TONE = { allow: 'ok', block: 'danger' } as const;
 /** Run outcomes meaning the harness stopped or paused the agent. */
 const STOPPED_RUN: string[] = ['killed', 'escalated', 'review'];
 
-const BLOCK_REASON: Record<string, string> = {
-  disallowed_tool: 'Outside the run policy allowlist',
-  unknown_tool: 'No such tool in the registry',
-  budget_exceeded: 'Tool-call budget already spent',
-  tool_timeout: 'Exceeded the per-call timeout',
-  redundant_call: 'Identical call already made this attempt',
-  invalid_args: 'Arguments did not match the tool schema',
-  approval_required: 'Irreversible — held until a person approves it',
-  awaiting_approval: 'Run paused awaiting approval of an earlier call',
-};
-
-/** Gloss for the run-level decision identifier shown in incident detail. */
-const DECISION_PLAIN: Record<string, string> = {
-  continue: 'Accepted the run without stopping it.',
-  heal: 'Corrected the agent and retried; the retry passed.',
-  kill: INTERVENTION_PLAIN.kill!,
-  escalate: INTERVENTION_PLAIN.escalate!,
-  review: INTERVENTION_PLAIN.review!,
-};
+const BLOCK_REASON = BLOCK_KIND_PLAIN;
 
 /**
  * The tool-call inspector: a list on the left, the full record of one call on
@@ -361,324 +336,6 @@ function ToolCallDetail({ call }: { call: FlatToolCall }) {
         )}
       </div>
     </Section>
-  );
-}
-
-/* ============================================================= incidents === */
-
-/**
- * Needs review — every run Sentinel stopped or paused, newest first.
- *
- * Rows are derived from the loaded page of runs, so every count that describes
- * the rows says it covers that page. The store-wide number of runs awaiting
- * review comes from /api/stats and is labelled as the total; the two are never
- * presented as the same population.
- */
-export function IncidentsPage({
-  h,
-  onOpenRun,
-}: {
-  h: Harness;
-  onOpenRun: (id: string) => void;
-}) {
-  const incidents = useMemo(() => deriveIncidents(h.runs), [h.runs]);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  // Filters live in the URL so a view can be linked to, not just described.
-  const [severity, setSeverity] = useUrlState<'all' | 'critical' | 'warning'>(
-    'severity',
-    'all',
-    ['all', 'critical', 'warning'] as const,
-  );
-  const [state, setState] = useUrlState<'all' | 'open'>('state', 'all', [
-    'all',
-    'open',
-  ] as const);
-  const [query, setQuery] = useUrlState<string>('q', '');
-  const toggle = (k: string) =>
-    setExpanded((p) => {
-      const n = new Set(p);
-      n.has(k) ? n.delete(k) : n.add(k);
-      return n;
-    });
-
-  const openLoaded = incidents.filter((i) => i.status === 'open').length;
-  const openTotal = h.stats.lifetime ? h.stats.review : null;
-  const scope = `${h.runs.length} most recent runs`;
-
-  const rows = incidents
-    .filter((i) => {
-      if (severity !== 'all' && i.severity !== severity) return false;
-      if (state === 'open' && i.status !== 'open') return false;
-      if (!query.trim()) return true;
-      const q = query.trim().toLowerCase();
-      return `${i.id} ${i.title} ${i.tool ?? ''} ${i.scenario} ${i.agentName}`
-        .toLowerCase()
-        .includes(q);
-    })
-    // Runs waiting on a person lead: they are what this page is named for.
-    .sort(
-      (a, b) =>
-        Number(b.status === 'open') - Number(a.status === 'open') ||
-        b.detectedAt - a.detectedAt,
-    );
-
-  const filtered = severity !== 'all' || state !== 'all' || query.trim() !== '';
-
-  return (
-    <div className="space-y-4">
-      <PageHeader
-        title="Needs review"
-        description="Runs Sentinel stopped or paused. Those awaiting review were blocked on an ambiguous call and are waiting for a person to allow, deny or escalate."
-        aside={
-          openTotal !== null && (
-            <span className="flex items-center gap-2" data-testid="review-total">
-              <Dot tone={openTotal ? 'warn' : 'neutral'} />
-              <span>
-                <span className="tnum font-medium text-fg">{openTotal.toLocaleString()}</span>{' '}
-                awaiting review across all runs
-              </span>
-            </span>
-          )
-        }
-      />
-
-      <Section
-        title={`Stopped or paused · in the ${scope}`}
-        flush
-        action={
-          <HeaderStats
-            items={[
-              { label: 'awaiting review', value: openLoaded },
-              { label: 'stopped or paused', value: incidents.length },
-            ]}
-          />
-        }
-      >
-        <Toolbar>
-          <Segmented
-            label="Show"
-            testId="filter-state"
-            value={state}
-            onChange={setState}
-            options={[
-              { value: 'all', label: 'All' },
-              { value: 'open', label: 'Awaiting review' },
-            ]}
-          />
-          <Select
-            label="Severity"
-            testId="filter-severity"
-            value={severity}
-            onChange={setSeverity}
-            options={[
-              { value: 'all', label: 'Any' },
-              { value: 'critical', label: 'Critical' },
-              { value: 'warning', label: 'Warning' },
-            ]}
-          />
-          <ToolbarSpacer />
-          <span data-testid="incident-count" className="tnum text-[12px] text-fg-3">
-            {rows.length} of {incidents.length}
-          </span>
-          <SearchInput
-            label="Filter"
-            testId="search-input"
-            value={query}
-            onChange={setQuery}
-            placeholder="Tool, scenario or id"
-            className="w-48"
-          />
-        </Toolbar>
-
-        {openTotal !== null && openTotal > openLoaded && (
-          <p className="border-b border-line px-4 py-2 text-[12.5px] text-fg-3">
-            {openLoaded} of the {openTotal.toLocaleString()} runs awaiting review are in the{' '}
-            {scope}; the rest are older and not listed here.
-          </p>
-        )}
-
-        <DataTable<Incident>
-          rows={rows}
-          testId="incident"
-          rowKey={(i) => i.id}
-          expanded={expanded}
-          onToggle={toggle}
-          empty={
-            filtered ? (
-              <EmptyState
-                title="No incidents match this filter"
-                hint={`Searched the stopped or paused runs in the ${scope}. Clear the filter to see them all.`}
-              />
-            ) : (
-              <EmptyState
-                title="No incidents in the recent runs"
-                hint="When Sentinel stops or pauses a run it appears here. To see one, run “Ambiguous action — a person decides” from Try it on the Overview."
-              />
-            )
-          }
-          renderExpanded={(i) => <IncidentDetail incident={i} onOpenRun={onOpenRun} />}
-          columns={[
-            {
-              key: 'sev',
-              header: 'Severity',
-              width: 'w-24',
-              cell: (i) => (
-                <Badge tone={i.severity === 'critical' ? 'danger' : 'warn'}>
-                  {i.severity}
-                </Badge>
-              ),
-            },
-            {
-              key: 'id',
-              header: 'ID',
-              width: 'w-32',
-              cell: (i) => <span className="mono text-fg-3">{i.id}</span>,
-            },
-            {
-              key: 'title',
-              header: 'What happened',
-              cell: (i) => (
-                <span className="line-clamp-1 text-fg" title={i.title}>
-                  {i.title}
-                </span>
-              ),
-            },
-            {
-              key: 'tool',
-              header: 'Tool the agent tried',
-              width: 'w-48',
-              cell: (i) =>
-                i.tool ? (
-                  <span className="mono text-fg-2">{i.tool}</span>
-                ) : (
-                  <span className="text-fg-3">—</span>
-                ),
-            },
-            {
-              key: 'when',
-              header: 'When',
-              width: 'w-24',
-              cell: (i) => (
-                <span
-                  className="whitespace-nowrap text-fg-3"
-                  title={new Date(i.detectedAt).toLocaleString()}
-                >
-                  {relTime(i.detectedAt)}
-                </span>
-              ),
-            },
-            {
-              key: 'status',
-              header: 'Outcome',
-              width: 'w-36',
-              cell: (i) => (
-                <span className="whitespace-nowrap">
-                  <StatusIndicator status={i.run.status} />
-                </span>
-              ),
-            },
-          ]}
-        />
-      </Section>
-    </div>
-  );
-}
-
-function IncidentDetail({
-  incident,
-  onOpenRun,
-}: {
-  incident: Incident;
-  onOpenRun: (id: string) => void;
-}) {
-  const run = incident.run;
-  const observations = run.attempts.flatMap((a) =>
-    a.findings.map((f) => ({ attempt: a.index, finding: f })),
-  );
-
-  return (
-    <div className="space-y-3">
-      <div>
-        <h4 className="text-[13px] font-medium text-fg-2">What happened</h4>
-        <p className="mt-0.5 max-w-[86ch] text-[14px] leading-relaxed text-fg-2">
-          {narrateRun(run)}
-        </p>
-      </div>
-
-      <DetailPanel
-        items={[
-          { label: 'Run', value: <span className="mono">{run.id}</span> },
-          { label: 'Scenario', value: <span className="mono">{run.scenario}</span> },
-          { label: 'Agent', value: run.agentName },
-          {
-            label: 'Decision',
-            value: (
-              <span>
-                <span className="mono text-fg">{incident.decision}</span>
-                {DECISION_PLAIN[incident.decision] && (
-                  <span className="ml-2 text-fg-3">
-                    {DECISION_PLAIN[incident.decision]}
-                  </span>
-                )}
-              </span>
-            ),
-          },
-          ...(incident.lead
-            ? [
-                {
-                  label: 'Policy triggered',
-                  value: (
-                    <span>
-                      <span className="mono">{incident.lead.rule}</span>
-                      <span className="ml-2 text-fg-3">
-                        {RULE_PLAIN[incident.lead.rule] ?? ''}
-                      </span>
-                    </span>
-                  ),
-                },
-                {
-                  label: 'Confidence',
-                  value:
-                    incident.lead.confidence === 'certain'
-                      ? 'Certain — states a fact'
-                      : 'Uncertain — infers intent, so a human decides',
-                },
-              ]
-            : []),
-        ]}
-      />
-
-      <div>
-        <h4 className="text-[13px] font-medium text-fg-2">
-          Observations · {observations.length}
-        </h4>
-        <ul className="mt-1 max-w-[120ch] divide-y divide-line/60 rounded border border-line">
-          {observations.map(({ attempt, finding }, i) => (
-            <li
-              key={i}
-              className="grid grid-cols-[72px_80px_180px_minmax(0,1fr)] items-baseline gap-3 px-3 py-1.5 text-[13.5px]"
-            >
-              <Badge tone={SEVERITY_TONE[finding.severity]}>{finding.severity}</Badge>
-              <span className="tnum text-[13px] text-fg-3">attempt {attempt + 1}</span>
-              <span className="mono truncate text-[13px] text-fg">{finding.rule}</span>
-              <span className="text-fg-2">{finding.message}</span>
-            </li>
-          ))}
-          {!observations.length && (
-            <li className="px-3 py-1.5 text-[13.5px] text-fg-3">
-              No findings were recorded for this run.
-            </li>
-          )}
-        </ul>
-      </div>
-
-      <button
-        onClick={() => onOpenRun(run.id)}
-        className="rounded border border-line px-2.5 py-1 text-[13px] text-fg-2 transition-colors hover:border-line-strong hover:text-fg"
-      >
-        {run.status === 'review' ? 'Open the run to decide' : 'Open the full run'}
-      </button>
-    </div>
   );
 }
 

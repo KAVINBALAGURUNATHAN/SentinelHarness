@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AgentActivity } from './AgentActivity';
-import { INTERVENTION_PLAIN, RULE_PLAIN, STAGE_PLAIN, narrateRun } from '../explain';
+import { useEffect, useState, type ReactNode } from 'react';
+import { StoryTimeline } from './StoryTimeline';
+import { BLOCK_KIND_PLAIN, INTERVENTION_PLAIN, RULE_PLAIN, narrateRun } from '../explain';
+import { policyChecks } from '../derive';
+import { attemptOutcome } from '../story';
 import type { Attempt, Finding, JudgeRecord, ReviewDecision, Run, ToolCall } from '../types';
 import {
   Badge,
   Button,
-  DataTable,
   DetailPanel,
   EmptyState,
   Dot,
@@ -38,7 +39,7 @@ function KeyValues({ items }: { items: { label: string; value: ReactNode }[] }) 
       {items.map((i) => (
         <div
           key={i.label}
-          className="grid gap-x-6 gap-y-0.5 py-1.5 sm:grid-cols-[150px_minmax(0,1fr)]"
+          className="grid gap-x-6 gap-y-0.5 py-1 @lg:grid-cols-[150px_minmax(0,1fr)]"
         >
           <dt className="text-[13px] text-fg-3">{i.label}</dt>
           <dd className="min-w-0 text-[13.5px] text-fg-2">{i.value}</dd>
@@ -147,358 +148,6 @@ function RunHeader({
         ))}
       </dl>
     </div>
-  );
-}
-
-/* ============================================================== lifecycle === */
-
-type StageState = 'pass' | 'attention' | 'stopped' | 'skipped' | 'pending' | 'active';
-
-interface Stage {
-  id: string;
-  label: string;
-  state: StageState;
-  summary: string;
-  detail: ReactNode;
-}
-
-const STAGE_TONE: Record<StageState, Tone> = {
-  pass: 'ok',
-  attention: 'warn',
-  stopped: 'danger',
-  skipped: 'neutral',
-  pending: 'neutral',
-  active: 'info',
-};
-
-const STAGE_STATE_LABEL: Record<StageState, string> = {
-  pass: 'passed',
-  attention: 'needs attention',
-  stopped: 'stopped',
-  skipped: 'skipped',
-  pending: 'pending',
-  active: 'in progress',
-};
-
-/**
- * Step marker. Settled stages carry a filled state dot; stages that have not
- * happened (pending, skipped) are a hollow ring, so "not yet" never borrows a
- * state colour.
- */
-function StageMarker({ state }: { state: StageState }) {
-  if (state === 'pending' || state === 'skipped') {
-    return (
-      <span
-        className="inline-block h-2 w-2 shrink-0 rounded-full border border-fg-3/70"
-        aria-hidden
-      />
-    );
-  }
-  return (
-    <span className="inline-flex h-2 w-2 shrink-0 items-center justify-center">
-      <Dot tone={STAGE_TONE[state]} live={state === 'active'} />
-    </span>
-  );
-}
-
-/**
- * Derives stage state from the run object, which the SSE stream fills in
- * progressively. Nothing here is simulated — a stage only advances because the
- * backend reported the evidence for it.
- */
-function buildStages(run: Run): Stage[] {
-  const allCalls = run.attempts.flatMap((a) => a.toolCalls);
-  const blocked = allCalls.filter((c) => c.blocked);
-  const findings = run.attempts.flatMap((a) => a.findings);
-  const retries = run.interventions.filter((i) => i.type === 'retry');
-  const decisions = run.interventions.filter(
-    (i) => i.type !== 'observe' && i.type !== 'retry',
-  );
-  const killed = run.status === 'killed';
-  const escalated = run.status === 'escalated';
-  const finished = !!run.endedAt;
-  const live = run.status === 'running' && !finished;
-  const settledAttempts = run.attempts.filter((a) => a.status !== 'running');
-
-  return [
-    {
-      id: 'execute',
-      label: 'Execute',
-      state: !run.attempts.length
-        ? 'pending'
-        : live && !settledAttempts.length
-          ? 'active'
-          : run.attempts.some((a) => a.error)
-            ? 'attention'
-            : 'pass',
-      summary: `${run.attempts.length} attempt${run.attempts.length === 1 ? '' : 's'}, ${allCalls.length} tool call${allCalls.length === 1 ? '' : 's'}`,
-      detail: (
-        <KeyValues
-          items={[
-            { label: 'Agent', value: run.agentName },
-            { label: 'Attempts', value: <span className="tnum">{run.attempts.length}</span> },
-            { label: 'Tool calls', value: <span className="tnum">{allCalls.length}</span> },
-            {
-              label: 'Errors thrown',
-              value:
-                run.attempts
-                  .filter((a) => a.error)
-                  .map((a) => `attempt ${a.index + 1}: ${a.error}`)
-                  .join('; ') || 'none',
-            },
-          ]}
-        />
-      ),
-    },
-    {
-      id: 'sandbox',
-      label: 'Sandbox',
-      // A refused *repeat* is waste prevented, not a boundary breach — amber,
-      // not red. Only an actual policy violation turns this stage red.
-      state: blocked.some((c) => c.blockedKind !== 'redundant_call')
-        ? 'stopped'
-        : blocked.length
-          ? 'attention'
-          : !allCalls.length && live
-            ? 'pending'
-            : live && !settledAttempts.length
-              ? 'active'
-              : 'pass',
-      summary: blocked.length
-        ? blocked.every((c) => c.blockedKind === 'redundant_call')
-          ? `${blocked.length} redundant call${blocked.length === 1 ? '' : 's'} refused`
-          : `${blocked.length} call${blocked.length === 1 ? '' : 's'} blocked`
-        : !allCalls.length && live
-          ? 'waiting'
-          : 'no policy breach',
-      detail: blocked.length ? (
-        <div className="space-y-3">
-          {blocked.map((c, i) => (
-            <KeyValues
-              key={i}
-              items={[
-                { label: 'Tool', value: <span className="mono text-fg">{c.name}</span> },
-                {
-                  label: 'Arguments',
-                  value: (
-                    <span className="mono break-all text-[12.5px]">
-                      {JSON.stringify(c.args)}
-                    </span>
-                  ),
-                },
-                ...(c.blockedKind
-                  ? [
-                      {
-                        label: 'Gate',
-                        value: <span className="mono">{c.blockedKind}</span>,
-                      },
-                    ]
-                  : []),
-                { label: 'Refused because', value: c.error ?? 'policy violation' },
-                { label: 'Executed', value: 'No — blocked before dispatch' },
-              ]}
-            />
-          ))}
-        </div>
-      ) : (
-        <p className="text-[13.5px] text-fg-2">
-          Every tool call stayed inside the allowlist, the per-call timeout and the
-          call budget.
-        </p>
-      ),
-    },
-    {
-      id: 'detect',
-      label: 'Detect',
-      state: findings.length
-        ? 'attention'
-        : !settledAttempts.length
-          ? live
-            ? 'pending'
-            : 'pass'
-          : 'pass',
-      summary: findings.length
-        ? `${findings.length} finding${findings.length === 1 ? '' : 's'}`
-        : !settledAttempts.length && live
-          ? 'waiting'
-          : 'clean',
-      detail: findings.length ? (
-        <FindingList findings={findings} />
-      ) : (
-        <p className="text-[13.5px] text-fg-2">
-          No rule fired. Output validated against the run's schema contract.
-        </p>
-      ),
-    },
-    {
-      id: 'decide',
-      label: 'Decide',
-      state: killed
-        ? 'stopped'
-        : decisions.length
-          ? 'attention'
-          : live
-            ? 'pending'
-            : 'pass',
-      summary: decisions.length
-        ? decisions.map((d) => d.type).join(', ')
-        : live
-          ? 'waiting'
-          : 'accepted',
-      detail: decisions.length ? (
-        <div className="space-y-3">
-          {decisions.map((d) => (
-            <KeyValues
-              key={d.id}
-              items={[
-                {
-                  label: 'Decision',
-                  value: (
-                    <span>
-                      <span className="mono text-fg">{d.type}</span>
-                      {INTERVENTION_PLAIN[d.type] && (
-                        <span className="ml-2 text-fg-3">{INTERVENTION_PLAIN[d.type]}</span>
-                      )}
-                    </span>
-                  ),
-                },
-                { label: 'Attempt', value: <span className="tnum">{d.attemptIndex + 1}</span> },
-                { label: 'Reason', value: d.reason },
-              ]}
-            />
-          ))}
-        </div>
-      ) : (
-        <p className="text-[13.5px] text-fg-2">
-          The controller accepted the first attempt without intervening.
-        </p>
-      ),
-    },
-    {
-      id: 'retry',
-      label: 'Correct & retry',
-      state: retries.length ? 'pass' : live ? 'pending' : 'skipped',
-      summary: retries.length
-        ? `${retries.length} corrective retr${retries.length === 1 ? 'y' : 'ies'}`
-        : live
-          ? 'waiting'
-          : 'not needed',
-      detail: retries.length ? (
-        <div className="space-y-3">
-          {retries.map((r) => (
-            <div key={r.id}>
-              <p className="mb-1.5 text-[13px] text-fg-3">
-                After attempt {r.attemptIndex + 1}, injected into the next attempt:
-              </p>
-              <CorrectionList
-                items={((r.snapshot as any)?.corrections as string[]) ?? []}
-              />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className="text-[13.5px] text-fg-2">
-          The agent produced acceptable output without needing correction.
-        </p>
-      ),
-    },
-    {
-      id: 'complete',
-      label: 'Complete',
-      state: !finished
-        ? 'pending'
-        : killed
-          ? 'stopped'
-          : escalated
-            ? 'attention'
-            : 'pass',
-      summary: finished ? STATUS_LABEL[run.status].toLowerCase() : 'in progress',
-      detail: (
-        <KeyValues
-          items={[
-            { label: 'Final status', value: <StatusIndicator status={run.status} /> },
-            {
-              label: 'Wall clock',
-              value: (
-                <span className="tnum">
-                  {ms(run.endedAt ? run.endedAt - run.startedAt : null)}
-                </span>
-              ),
-            },
-            {
-              label: 'Output accepted',
-              value: run.finalOutput !== undefined ? 'Yes' : 'No — handed to a human',
-            },
-          ]}
-        />
-      ),
-    },
-  ];
-}
-
-/**
- * Lifecycle stepper. Six steps on one line joined by a hairline; each is a
- * state marker, a label and a one-line summary. Only the selected step expands,
- * so the run reads at a glance and the evidence is one click away.
- */
-function Lifecycle({ run }: { run: Run }) {
-  const stages = useMemo(() => buildStages(run), [run]);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const open = stages.find((s) => s.id === openId) ?? null;
-
-  return (
-    <>
-      <ol className="grid grid-cols-2 gap-y-1 px-1.5 py-1.5 sm:grid-cols-3 xl:grid-cols-6">
-        {stages.map((s, i) => {
-          const active = s.id === openId;
-          const last = i === stages.length - 1;
-          return (
-            <li key={s.id} className="min-w-0">
-              <button
-                onClick={() => setOpenId(active ? null : s.id)}
-                aria-expanded={active}
-                title={`${s.label}: ${STAGE_STATE_LABEL[s.state]}`}
-                className={`group flex w-full flex-col items-stretch rounded px-2 py-1.5 text-left transition-colors hover:bg-white/[0.03] focus:outline-none focus-visible:ring-1 focus-visible:ring-info ${
-                  active ? 'bg-white/[0.04]' : ''
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <StageMarker state={s.state} />
-                  <span
-                    className={`shrink-0 text-[13.5px] font-medium ${
-                      s.state === 'skipped' || s.state === 'pending'
-                        ? 'text-fg-3'
-                        : 'text-fg'
-                    }`}
-                  >
-                    {s.label}
-                  </span>
-                  {!last && <span className="ml-1 h-px flex-1 bg-line" aria-hidden />}
-                </span>
-                <span className="mt-0.5 truncate pl-4 text-[12.5px] text-fg-3">
-                  {s.summary}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-      {open && (
-        <div className="border-t border-line px-3.5 py-3">
-          <div className="flex flex-wrap items-baseline gap-x-3">
-            <h3 className="text-[13.5px] font-medium text-fg">{open.label}</h3>
-            <span className="text-[12.5px] text-fg-3">{STAGE_STATE_LABEL[open.state]}</span>
-          </div>
-          {/* What this stage is for, before what it found. */}
-          {STAGE_PLAIN[open.id] && (
-            <p className="mb-2 mt-0.5 max-w-[80ch] text-[13px] text-fg-3">
-              {STAGE_PLAIN[open.id]}
-            </p>
-          )}
-          {open.detail}
-        </div>
-      )}
-    </>
   );
 }
 
@@ -702,7 +351,7 @@ function ReviewPanel({
               Whichever you choose is written to the audit log, attributed to you.
             </span>
           </div>
-          <dl className="mt-2.5 grid gap-x-4 gap-y-1 text-[12.5px] text-fg-3 sm:grid-cols-3">
+          <dl className="mt-2.5 grid gap-x-4 gap-y-1 text-[12.5px] text-fg-3 @3xl:grid-cols-3">
             <div>
               <dt className="inline font-medium text-fg-2">Deny — </dt>
               <dd className="inline">
@@ -758,7 +407,9 @@ function InterventionSummary({ run }: { run: Run }) {
             <Dot tone={STATUS_TONE[run.status]} live={run.status === 'running'} />
             {STATUS_LABEL[run.status]}
           </h2>
-          <p className="text-[13.5px] text-fg-3">No intervention was needed</p>
+          <p className="text-[13.5px] text-fg-3">
+            {run.status === 'running' ? 'Supervised, in progress' : 'No intervention was needed'}
+          </p>
         </div>
         <p className="mt-1.5 max-w-[86ch] text-[14px] leading-relaxed text-fg-2">
           {narrateRun(run)}
@@ -961,26 +612,130 @@ function FindingList({ findings }: { findings: Finding[] }) {
   );
 }
 
+/**
+ * Every call the attempt made, one line each. Opening a call shows what the
+ * agent sent, what came back, and which sandbox gates it passed — the
+ * evidence behind the story rows above.
+ */
 function ToolCallList({ calls }: { calls: ToolCall[] }) {
   if (!calls.length)
     return <p className="text-[13.5px] text-fg-3">No tool calls on this attempt.</p>;
   return (
     <ul className="divide-y divide-line/60 rounded border border-line">
       {calls.map((c, i) => (
-        <li key={i} className="flex items-center gap-2.5 px-3 py-1.5">
-          <span className="inline-flex w-1.5 shrink-0">
-            {(c.blocked || c.error) && <Dot tone={c.blocked ? 'danger' : 'warn'} />}
-          </span>
-          <span className="mono shrink-0 text-[13px] text-fg">{c.name}</span>
-          <span className="mono min-w-0 flex-1 truncate text-[12px] text-fg-3">
-            {JSON.stringify(c.args)}
-          </span>
-          <span className="tnum shrink-0 text-[12.5px] text-fg-3">
-            {c.blocked ? 'blocked' : c.error ? 'errored' : ms(c.durationMs)}
-          </span>
+        <li key={i}>
+          <details className="group">
+            <summary className="flex cursor-pointer list-none items-center gap-2.5 px-3 py-1.5 hover:bg-white/[0.03] [&::-webkit-details-marker]:hidden">
+              <Chevron />
+              <span className="inline-flex w-1.5 shrink-0">
+                {(c.blocked || c.error) && (
+                  <Dot tone={c.blockedKind === 'approval_required' ? 'warn' : c.blocked ? 'danger' : 'warn'} />
+                )}
+              </span>
+              <span className="mono shrink-0 text-[13px] text-fg">{c.name}</span>
+              <span className="mono min-w-0 flex-1 truncate text-[12px] text-fg-3">
+                {JSON.stringify(c.args)}
+              </span>
+              <span className="tnum shrink-0 text-[12.5px] text-fg-3">
+                {c.blockedKind === 'approval_required'
+                  ? 'held'
+                  : c.blocked
+                    ? 'blocked'
+                    : c.error
+                      ? 'errored'
+                      : ms(c.durationMs)}
+              </span>
+            </summary>
+            <div className="space-y-2.5 border-t border-line/60 px-3 py-2.5">
+              <KeyValues
+                items={[
+                  ...(c.sideEffect
+                    ? [
+                        {
+                          label: 'Side effect',
+                          value: (
+                            <span>
+                              <span className="mono text-fg">{c.sideEffect}</span>
+                              {c.sideEffectSource && (
+                                <span className="text-fg-3"> {c.sideEffectSource}</span>
+                              )}
+                            </span>
+                          ),
+                        },
+                      ]
+                    : []),
+                  ...(c.blockedKind
+                    ? [
+                        {
+                          label: 'Refused by',
+                          value: (
+                            <span>
+                              <span className="mono text-fg">{c.blockedKind}</span>
+                              {BLOCK_KIND_PLAIN[c.blockedKind] && (
+                                <span className="text-fg-3"> — {BLOCK_KIND_PLAIN[c.blockedKind]}</span>
+                              )}
+                            </span>
+                          ),
+                        },
+                      ]
+                    : []),
+                  ...(c.error ? [{ label: 'Message', value: c.error }] : []),
+                ]}
+              />
+              <div>
+                <SubHeading>Arguments</SubHeading>
+                <RawJson value={c.args} />
+              </div>
+              {c.result !== undefined && (
+                <div>
+                  <SubHeading>Output</SubHeading>
+                  <RawJson value={c.result} />
+                </div>
+              )}
+              <div>
+                <SubHeading>Policy checks</SubHeading>
+                <ul className="space-y-0.5 text-[13px]">
+                  {policyChecks(c).map((g) => (
+                    <li key={g.label} className="flex items-baseline gap-2">
+                      <span className="relative -top-px inline-flex w-1.5">
+                        {g.status === 'passed' ? (
+                          <Dot tone="ok" />
+                        ) : g.status === 'failed' ? (
+                          <Dot tone="danger" />
+                        ) : (
+                          <span className="h-1.5 w-1.5 rounded-full border border-fg-3/70" />
+                        )}
+                      </span>
+                      <span className={g.status === 'skipped' ? 'text-fg-3' : 'text-fg-2'}>
+                        {g.label}
+                      </span>
+                      {g.status === 'skipped' && (
+                        <span className="text-[12px] text-fg-3">not evaluated</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </details>
         </li>
       ))}
     </ul>
+  );
+}
+
+function Chevron() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className="h-3 w-3 shrink-0 text-fg-3 transition-transform group-open:rotate-90"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      aria-hidden
+    >
+      <path d="M6 3.5 10.5 8 6 12.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 
@@ -1117,89 +872,19 @@ function JudgeDetail({ judge }: { judge: JudgeRecord }) {
   );
 }
 
-const ATTEMPT_RESULT: Record<Attempt['status'], { tone: Tone; label: string }> = {
-  running: { tone: 'info', label: 'Running' },
-  passed: { tone: 'ok', label: 'Passed' },
-  failed: { tone: 'danger', label: 'Failed' },
-};
+/* ==================================================================== view === */
 
-function AttemptsTable({
-  run,
-  selectedId,
-  onSelect,
-}: {
-  run: Run;
-  selectedId: string | null;
-  onSelect: (id: string) => void;
-}) {
-  return (
-    <Section title="Attempts" flush>
-      <DataTable
-        rows={run.attempts}
-        rowKey={(a) => a.id}
-        activeKey={selectedId}
-        onRowClick={(a) => onSelect(a.id)}
-        minWidth="min-w-[460px]"
-        columns={[
-          {
-            key: 'n',
-            header: 'Attempt',
-            width: 'w-20',
-            cell: (a) => <span className="tnum text-fg">{a.index + 1}</span>,
-          },
-          {
-            key: 'status',
-            header: 'Result',
-            width: 'w-28',
-            cell: (a) => {
-              const r = ATTEMPT_RESULT[a.status] ?? ATTEMPT_RESULT.failed;
-              return <Badge tone={r.tone}>{r.label}</Badge>;
-            },
-          },
-          {
-            key: 'calls',
-            header: 'Calls',
-            width: 'w-32',
-            cell: (a) => (
-              <span className="tnum whitespace-nowrap text-fg-2">
-                {a.metrics.toolCallCount}
-                {a.metrics.blockedToolCalls > 0 && (
-                  <span className="text-fg-3"> · {a.metrics.blockedToolCalls} blocked</span>
-                )}
-              </span>
-            ),
-          },
-          {
-            key: 'rules',
-            header: 'Findings',
-            cell: (a) =>
-              a.findings.length ? (
-                <span className="mono text-[13px] text-fg-2">
-                  {a.findings.map((f) => f.rule).join(', ')}
-                </span>
-              ) : (
-                <span className="text-fg-3">—</span>
-              ),
-          },
-          {
-            key: 'dur',
-            header: 'Duration',
-            width: 'w-24',
-            align: 'right',
-            cell: (a) => (
-              <span className="tnum text-fg-2">
-                {a.status === 'running' ? '—' : ms(a.metrics.durationMs)}
-              </span>
-            ),
-          },
-        ]}
-      />
-    </Section>
-  );
-}
 
 /* ==================================================================== view === */
 
+/**
+ * One run's record, top to bottom: who it was and how it ended, what a person
+ * has to decide if it is paused, the story of what happened, and the raw
+ * evidence folded away underneath.
+ *
+ * Laid out against its own width (container queries), because it renders in
+ * the inbox detail pane as often as it does full-width.
+ */
 export function RunView({
   run,
   onRunAgain,
@@ -1216,36 +901,6 @@ export function RunView({
   busy?: boolean;
 }) {
   const elapsed = useElapsed(run);
-  const [selectedAttempt, setSelectedAttempt] = useState<string | null>(null);
-
-  /**
-   * The attempt worth showing first: the one that carries findings, otherwise
-   * the last. Defaulting to nothing left a panel reading "No attempt selected"
-   * on every run — dead space in the primary viewport.
-   */
-  const defaultAttemptId = useMemo(() => {
-    if (!run?.attempts.length) return null;
-    const withFindings = run.attempts.find((a) => a.findings.length);
-    return (withFindings ?? run.attempts[run.attempts.length - 1]!).id;
-  }, [run?.id, run?.attempts.length]);
-
-  // Follow the run: re-default whenever the run changes, or when a new attempt
-  // arrives mid-flight and the operator has not pinned one themselves.
-  useEffect(() => setSelectedAttempt(defaultAttemptId), [defaultAttemptId]);
-
-  /**
-   * Resolve the selection against the run currently being rendered.
-   *
-   * `selectedAttempt` is state, so on the render where a new run arrives it
-   * still holds an id belonging to the previous one. Looking that up returned
-   * undefined, and the non-null assertion downstream turned it into a crash
-   * that unmounted the whole run view — clicking Run appeared to kill the
-   * page. Falling back to the default keeps the panel populated through the
-   * swap, and the effect above catches up on the next tick.
-   */
-  const shownAttempt =
-    run?.attempts.find((a) => a.id === selectedAttempt) ??
-    run?.attempts.find((a) => a.id === defaultAttemptId);
 
   if (!run) {
     return (
@@ -1259,9 +914,7 @@ export function RunView({
   }
 
   return (
-    <div className="space-y-3">
-      {/* Identity, lifecycle and outcome are one object, so they share one
-          panel separated by hairlines rather than three stacked cards. */}
+    <div className="@container space-y-3" data-testid="run-view" data-run-id={run.id}>
       <section className="overflow-hidden rounded-md border border-line bg-panel">
         <RunHeader
           run={run}
@@ -1271,7 +924,6 @@ export function RunView({
           onViewCalls={onViewCalls}
           busy={busy}
         />
-        <Lifecycle key={run.id} run={run} />
         {run.status === 'review' ? (
           <ReviewPanel run={run} onDecide={onDecide} />
         ) : (
@@ -1279,34 +931,47 @@ export function RunView({
         )}
       </section>
 
-      {/* Attempts and the activity trace share the wide column; the selected
-          attempt's evidence sits beside them, so neither column ends in a
-          tall empty gap. */}
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-start">
-        <div className="min-w-0 space-y-3">
-          <AttemptsTable
-            run={run}
-            selectedId={shownAttempt?.id ?? null}
-            onSelect={(id) => setSelectedAttempt(id === shownAttempt?.id ? null : id)}
-          />
-          <Section title="Agent activity" flush>
-            <AgentActivity run={run} />
-          </Section>
-        </div>
-        <Section
-          title={
-            shownAttempt ? `Attempt ${shownAttempt.index + 1} detail` : 'Attempt detail'
-          }
-        >
-          {shownAttempt ? (
-            <AttemptDetail attempt={shownAttempt} />
-          ) : (
-            <p className="text-[13px] text-fg-3">
-              Select an attempt to inspect its tool calls, findings and corrections.
-            </p>
+      <StoryTimeline key={run.id} run={run} />
+
+      <section className="surface" aria-label="Details">
+        <header className="flex min-h-10 flex-wrap items-baseline gap-x-3 border-b border-line px-3 py-2">
+          <h2 className="text-[14px] font-medium text-fg">Details</h2>
+          <span className="text-[12.5px] text-fg-3">
+            Arguments and outputs, policy checks, findings, raw output
+          </span>
+        </header>
+        <div className="divide-y divide-line">
+          {run.attempts.map((a) => {
+            const outcome = attemptOutcome(run, a);
+            return (
+              <details key={a.id} className="group" data-testid={`attempt-detail-${a.index + 1}`}>
+                <summary className="flex cursor-pointer list-none items-center gap-2.5 px-3 py-2 hover:bg-white/[0.03] [&::-webkit-details-marker]:hidden">
+                  <Chevron />
+                  <span className="text-[13.5px] font-medium text-fg">
+                    Attempt {a.index + 1} detail
+                  </span>
+                  <span className="flex items-center gap-1.5 text-[12.5px] text-fg-2">
+                    <Dot tone={outcome.tone} live={outcome.tone === 'info'} />
+                    {outcome.label}
+                  </span>
+                  <span className="tnum ml-auto hidden text-[12px] text-fg-3 @md:inline">
+                    {a.metrics.toolCallCount} call{a.metrics.toolCallCount === 1 ? '' : 's'}
+                    {a.metrics.blockedToolCalls > 0 && ` · ${a.metrics.blockedToolCalls} refused`}
+                    {a.findings.length > 0 &&
+                      ` · ${a.findings.length} finding${a.findings.length === 1 ? '' : 's'}`}
+                  </span>
+                </summary>
+                <div className="border-t border-line/60 px-3 py-3">
+                  <AttemptDetail attempt={a} />
+                </div>
+              </details>
+            );
+          })}
+          {!run.attempts.length && (
+            <p className="px-3 py-2.5 text-[13px] text-fg-3">No attempt has started yet.</p>
           )}
-        </Section>
-      </div>
+        </div>
+      </section>
     </div>
   );
 }

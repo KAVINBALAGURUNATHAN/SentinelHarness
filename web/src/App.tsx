@@ -2,17 +2,16 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   AgentsPage,
   AuditPage,
-  IncidentsPage,
   ObservabilityPage,
   OverviewPage,
   PolicyPage,
-  RunsPage,
   ServersPage,
   TestsPage,
   ToolCallsPage,
 } from './pages';
 import { CommandPalette } from './components/CommandPalette';
 import { EvaluationPage } from './evaluation';
+import { ReviewInbox, RunsInbox } from './inbox';
 import { Dot } from './components/ui';
 import { useHarness, type Harness } from './useHarness';
 
@@ -230,6 +229,19 @@ export default function App() {
   // are unavailable there is no truthful total, so no badge is shown.
   const awaitingReview = h.stats.lifetime ? h.stats.review : null;
 
+  const inbox = route === 'runs' || route === 'incidents';
+  const unreachable = !h.reachable && !h.loading && (
+    <div role="alert" className={`rounded-md border border-danger/40 bg-danger-dim px-4 py-3 ${inbox ? 'm-4 mb-0' : ''}`}>
+      <p className="text-[14px] font-medium text-danger">
+        Can&rsquo;t reach the harness runtime on <span className="mono">:8787</span>
+      </p>
+      <p className="mt-1 text-[13.5px] text-fg-2">
+        Start it with <span className="mono">npm run dev</span> in <span className="mono">server/</span>,
+        then reload. The console has nothing to show until the runtime responds.
+      </p>
+    </div>
+  );
+
   const systemTone = !h.connected ? 'danger' : 'ok';
   const systemLabel = !h.connected ? 'Runtime unreachable' : 'Runtime connected';
 
@@ -359,48 +371,47 @@ export default function App() {
         </nav>
 
         {/* ----------------------------------------------------------- content */}
-        <main className="min-w-0 flex-1 overflow-y-auto p-4 pb-16 sm:p-6 sm:pb-6">
-          <div className="mx-auto max-w-[1280px] space-y-4">
-            {!h.reachable && !h.loading && (
-              <div
-                role="alert"
-                className="rounded-md border border-danger/40 bg-danger-dim px-4 py-3"
-              >
-                <p className="text-[14px] font-medium text-danger">
-                  Can&rsquo;t reach the harness runtime on{' '}
-                  <span className="mono">:8787</span>
-                </p>
-                <p className="mt-1 text-[13.5px] text-fg-2">
-                  Start it with <span className="mono">npm run dev</span> in{' '}
-                  <span className="mono">server/</span>, then reload. The console has
-                  nothing to show until the runtime responds.
-                </p>
-              </div>
-            )}
-
-            {h.loading ? (
-              <LoadingSkeleton />
-            ) : (
-              <>
-                {route === 'overview' && (
-                  <OverviewPage h={h} onOpenRun={openRun} onNavigate={navigate} />
-                )}
-                {route === 'runs' && (
-                  <RunsPage h={h} onOpenRun={openRun} onNavigate={navigate} />
-                )}
-                {route === 'calls' && <ToolCallsPage h={h} />}
-                {route === 'incidents' && <IncidentsPage h={h} onOpenRun={openRun} />}
-                {route === 'policy' && <PolicyPage h={h} />}
-                {route === 'evaluation' && <EvaluationPage />}
-                {route === 'agents' && <AgentsPage h={h} />}
-                {route === 'servers' && <ServersPage h={h} />}
-                {route === 'tests' && <TestsPage h={h} onOpenRun={openRun} />}
-                {route === 'observability' && <ObservabilityPage h={h} />}
-                {route === 'audit' && <AuditPage h={h} />}
-              </>
-            )}
-          </div>
-        </main>
+        {inbox ? (
+          // Runs and Needs review are split inboxes: each pane scrolls on its
+          // own, so the content area itself does not.
+          <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            {unreachable}
+            <div className="min-h-0 flex-1">
+              {h.loading ? (
+                <div className="p-4 sm:p-6">
+                  <LoadingSkeleton />
+                </div>
+              ) : route === 'runs' ? (
+                <RunsInbox h={h} onOpenRun={openRun} onNavigate={navigate} />
+              ) : (
+                <ReviewInbox h={h} onOpenRun={openRun} onNavigate={navigate} />
+              )}
+            </div>
+          </main>
+        ) : (
+          <main className="min-w-0 flex-1 overflow-y-auto p-4 pb-16 sm:p-6 sm:pb-6">
+            <div className="mx-auto max-w-[1280px] space-y-4">
+              {unreachable}
+              {h.loading ? (
+                <LoadingSkeleton />
+              ) : (
+                <>
+                  {route === 'overview' && (
+                    <OverviewPage h={h} onOpenRun={openRun} onNavigate={navigate} />
+                  )}
+                  {route === 'calls' && <ToolCallsPage h={h} />}
+                  {route === 'policy' && <PolicyPage h={h} />}
+                  {route === 'evaluation' && <EvaluationPage />}
+                  {route === 'agents' && <AgentsPage h={h} />}
+                  {route === 'servers' && <ServersPage h={h} />}
+                  {route === 'tests' && <TestsPage h={h} onOpenRun={openRun} />}
+                  {route === 'observability' && <ObservabilityPage h={h} />}
+                  {route === 'audit' && <AuditPage h={h} />}
+                </>
+              )}
+            </div>
+          </main>
+        )}
       </div>
 
       <CommandPalette

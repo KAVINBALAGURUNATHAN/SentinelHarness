@@ -236,8 +236,17 @@ export function deriveIncidents(runs: Run[]): Incident[] {
 
 function incidentTitle(run: Run, lead?: Finding, blocked?: ToolCall): string {
   if (!lead) return 'Run stopped without a recorded finding';
+  const held = run.status === 'review' || run.status === 'cleared';
   switch (lead.rule) {
+    case 'irreversible_requires_approval':
+      return `Irreversible call held for approval${blocked ? ` — ${blocked.name}` : ''}`;
+    case 'side_effect_no_retry':
+      return 'Failed after a side effect ran; not retried';
+    case 'unsupported_claim':
+      return 'Answer flagged by the LLM judge';
     case 'disallowed_tool':
+      if (held && lead.confidence === 'uncertain')
+        return `Possibly destructive call held for a person${blocked ? ` — ${blocked.name}` : ''}`;
       return blocked
         ? `Unauthorized tool execution — ${blocked.name}`
         : 'Unauthorized tool execution';

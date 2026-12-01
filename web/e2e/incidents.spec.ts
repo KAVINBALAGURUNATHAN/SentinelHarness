@@ -1,12 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * Incidents screen.
+ * Needs review — the split inbox.
  *
  * These assert relationships rather than magic numbers: filtering must narrow
  * the set and leave only matching rows, search must match what the user typed,
- * expanding must reveal the payload. A test that asserted "22 incidents" would
- * fail the first time anyone ran a scenario.
+ * selecting a row must open that run's record. A test that asserted "22
+ * incidents" would fail the first time anyone ran a scenario.
  */
 
 const rows = (page: Page) => page.locator('[data-testid^="incident-row-"]');
@@ -28,11 +28,12 @@ test.describe('incidents', () => {
     await page.getByTestId('filter-severity').selectOption('critical');
 
     // Every remaining row must be critical.
-    const severities = await page
-      .locator('[data-testid^="incident-row-"] td:first-child')
-      .allInnerTexts();
+    await expect.poll(async () => rows(page).count()).toBeGreaterThan(0);
+    const severities = await rows(page)
+      .locator('[data-severity]')
+      .evaluateAll((els) => els.map((e) => e.getAttribute('data-severity')));
     expect(severities.length).toBeGreaterThan(0);
-    for (const s of severities) expect(s.trim()).toBe('critical');
+    for (const s of severities) expect(s).toBe('critical');
     expect(severities.length).toBeLessThanOrEqual(total);
 
     // And the filter is in the URL, so the view can be linked to.
@@ -49,14 +50,13 @@ test.describe('incidents', () => {
     await expect.poll(async () => rows(page).count()).toBe(before);
   });
 
-  test('search narrows the table to matching tool names', async ({ page }) => {
+  test('search narrows the list to matching tool names', async ({ page }) => {
     await gotoIncidents(page);
 
     // Take a tool name that is actually present, so the test works on any store.
-    const firstTool = (
-      await page.locator('[data-testid^="incident-row-"] td').nth(3).innerText()
-    ).trim();
-    test.skip(!firstTool, 'no tool recorded on the first incident');
+    const tool = page.locator('[data-testid^="incident-row-"] [data-field="tool"]').first();
+    test.skip((await tool.count()) === 0, 'no tool recorded on any incident');
+    const firstTool = (await tool.innerText()).trim();
 
     await page.getByTestId('search-input').fill(firstTool);
     await expect
@@ -64,12 +64,13 @@ test.describe('incidents', () => {
       .toBeGreaterThan(0);
 
     const tools = await page
-      .locator('[data-testid^="incident-row-"] td:nth-child(4)')
+      .locator('[data-testid^="incident-row-"] [data-field="tool"]')
       .allInnerTexts();
+    expect(tools.length).toBe(await rows(page).count());
     for (const t of tools) expect(t).toContain(firstTool);
   });
 
-  test('a search with no matches shows a useful empty state, not a blank table', async ({
+  test('a search with no matches shows a useful empty state, not a blank list', async ({
     page,
   }) => {
     await gotoIncidents(page);
@@ -78,21 +79,22 @@ test.describe('incidents', () => {
     await expect(page.getByText(/no incidents/i)).toBeVisible();
   });
 
-  test('expanding a row reveals the evidence behind the decision', async ({ page }) => {
+  test('selecting a row opens that run, with the evidence behind the decision', async ({
+    page,
+  }) => {
     await gotoIncidents(page);
 
-    const first = rows(page).first();
-    const key = await first.getAttribute('data-row-key');
-    expect(key).toBeTruthy();
+    const row = rows(page).nth((await rows(page).count()) > 1 ? 1 : 0);
+    const runId = await row.getAttribute('data-run-id');
+    expect(runId).toBeTruthy();
+    await row.click();
 
-    await first.click();
-
-    const detail = page.getByTestId(`incident-detail-${key}`);
-    await expect(detail).toBeVisible();
-    await expect(detail.getByText('What happened')).toBeVisible();
-    await expect(detail.getByText(/Observations/)).toBeVisible();
-    // The run id ties the incident back to the record it came from.
-    await expect(detail.getByText('Run', { exact: true })).toBeVisible();
+    await expect(row).toHaveAttribute('aria-selected', 'true');
+    expect(page.url()).toContain(`run=${runId}`);
+    const detail = page.getByTestId('inbox-detail');
+    await expect(detail.getByTestId('run-view')).toHaveAttribute('data-run-id', runId!);
+    await expect(detail.getByTestId('story-timeline')).toBeVisible();
+    await expect(detail.getByRole('heading', { name: 'What happened' })).toBeVisible();
   });
 
   test('the toolbar counter agrees with the rows actually rendered', async ({ page }) => {

@@ -3,7 +3,6 @@ import { api } from './api';
 import type { RouteId } from './App';
 import { Telemetry } from './controlroom';
 import { useUrlState } from './useUrlState';
-import { RunView } from './components/RunView';
 import { TestToolCall } from './components/TestToolCall';
 import {
   Badge,
@@ -23,7 +22,6 @@ import {
   ToolbarSpacer,
   type Tone,
   clockTime,
-  ms,
   shortId,
 } from './components/ui';
 import {
@@ -38,7 +36,6 @@ import type {
   Intervention,
   PolicyValues,
   PolicyView,
-  Run,
   Scenario,
 } from './types';
 
@@ -339,186 +336,6 @@ export function OverviewPage({
       <LatestRuns h={h} onOpenRun={onOpenRun} onAllRuns={() => onNavigate('runs')} />
     </div>
   );
-}
-
-/* =================================================================== runs === */
-
-function RunsTable({ h, onOpenRun }: { h: Harness; onOpenRun: (id: string) => void }) {
-  // `h.runs` is the most recent page. Titling it "All runs" was the plainest
-  // version of the page-counted-as-total bug: it named a window as the whole.
-  const truncated = h.stats.runs > h.runs.length;
-  const title = truncated
-    ? `${h.runs.length} most recent of ${h.stats.runs.toLocaleString()}`
-    : `${h.runs.length} runs`;
-  return (
-    <div className="space-y-4">
-      <PageHeader
-        title="Runs"
-        description="Each run is one agent doing one task under supervision. Open a run to see every tool call it tried and what Sentinel decided."
-      />
-      <Section title={title} flush>
-        <DataTable<Run>
-          rows={h.runs}
-          rowKey={(r) => r.id}
-          onRowClick={(r) => onOpenRun(r.id)}
-          empty={
-            <EmptyState
-              title="No runs yet"
-              hint="Start one from Try it on the Overview, or press ⌘K and pick a scenario."
-            />
-          }
-          columns={[
-            {
-              key: 'time',
-              header: 'Started',
-              width: 'w-24',
-              cell: (r) => <span className="tnum text-fg-2">{clockTime(r.startedAt)}</span>,
-            },
-            {
-              key: 'scenario',
-              header: 'What the agent was doing',
-              cell: (r) => (
-                <span className="flex min-w-0 items-baseline gap-3">
-                  <span className="mono shrink-0 text-fg">{r.scenario}</span>
-                  <span className="truncate text-fg-3">{scenarioLabel(h, r.scenario)}</span>
-                </span>
-              ),
-            },
-            {
-              key: 'status',
-              header: 'Outcome',
-              width: 'w-44',
-              cell: (r) => <StatusIndicator status={r.status} />,
-            },
-            {
-              key: 'attempts',
-              header: 'Attempts',
-              width: 'w-24',
-              align: 'right',
-              cell: (r) => <span className="tnum text-fg-2">{r.attempts.length}</span>,
-            },
-            {
-              key: 'dur',
-              header: 'Duration',
-              width: 'w-24',
-              align: 'right',
-              cell: (r) => (
-                <span className="tnum text-fg-2">
-                  {ms(r.endedAt ? r.endedAt - r.startedAt : null)}
-                </span>
-              ),
-            },
-            {
-              key: 'id',
-              header: 'Run ID',
-              width: 'w-28',
-              align: 'right',
-              cell: (r) => <span className="mono text-fg-3">{shortId(r.id)}</span>,
-            },
-          ]}
-        />
-      </Section>
-    </div>
-  );
-}
-
-/**
- * One run's record. The run is read from the loaded page when it is there,
- * and fetched by id otherwise, so a deep link to an older run still opens.
- */
-function RunDetail({
-  h,
-  runId,
-  onBack,
-  onOpenRun,
-  onNavigate,
-}: {
-  h: Harness;
-  runId: string;
-  onBack: () => void;
-  onOpenRun: (id: string) => void;
-  onNavigate: (r: RouteId) => void;
-}) {
-  const loaded = h.runs.find((r) => r.id === runId) ?? null;
-  const [fetched, setFetched] = useState<Run | null>(null);
-  const [missing, setMissing] = useState(false);
-
-  useEffect(() => {
-    if (loaded) return;
-    let live = true;
-    setMissing(false);
-    api
-      .run(runId)
-      .then((r) => live && setFetched(r))
-      .catch(() => live && setMissing(true));
-    return () => {
-      live = false;
-    };
-  }, [runId, loaded]);
-
-  const run = loaded ?? (fetched?.id === runId ? fetched : null);
-
-  return (
-    <div className="space-y-4">
-      <nav className="flex items-center gap-2 text-[13px] text-fg-3">
-        <button onClick={onBack} className="hover:text-fg">
-          Runs
-        </button>
-        <span aria-hidden>/</span>
-        <span className="mono text-fg-2">{shortId(runId)}</span>
-      </nav>
-      {run ? (
-        <RunView
-          run={run}
-          onRunAgain={() => {
-            void h.start(run.scenario).then((id) => id && onOpenRun(id));
-          }}
-          onViewAudit={() => {
-            // The audit log filters by its URL, so this opens on this run alone.
-            window.location.hash = `/audit?q=${encodeURIComponent(run.id)}`;
-          }}
-          onViewCalls={() => onNavigate('calls')}
-          onDecide={(decision) => void h.review(run.id, decision)}
-          busy={h.starting !== null}
-        />
-      ) : (
-        <Section>
-          <EmptyState
-            title={missing ? 'Run not found' : 'Loading run'}
-            hint={
-              missing
-                ? 'The runtime has no run with this id. It may have been recorded by a different store.'
-                : undefined
-            }
-          />
-        </Section>
-      )}
-    </div>
-  );
-}
-
-export function RunsPage({
-  h,
-  onOpenRun,
-  onNavigate,
-}: {
-  h: Harness;
-  onOpenRun: (id: string) => void;
-  onNavigate: (r: RouteId) => void;
-}) {
-  const [runId, setRunId] = useUrlState<string>('run', '');
-  if (runId) {
-    return (
-      <RunDetail
-        h={h}
-        runId={runId}
-        onBack={() => setRunId('')}
-        onOpenRun={onOpenRun}
-        onNavigate={onNavigate}
-      />
-    );
-  }
-  return <RunsTable h={h} onOpenRun={onOpenRun} />;
 }
 
 /* ============================================================== scenarios === */
@@ -1503,7 +1320,6 @@ export function PolicyPage({ h }: { h: Harness }) {
    here so the shell keeps a single import surface. */
 export {
   AgentsPage,
-  IncidentsPage,
   ObservabilityPage,
   ServersPage,
   TestsPage,

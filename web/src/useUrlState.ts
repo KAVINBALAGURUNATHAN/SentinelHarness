@@ -43,7 +43,14 @@ export function useUrlState<T extends string>(
   useEffect(() => {
     const onHash = () => setValue(read());
     window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
+    window.addEventListener('popstate', onHash);
+    // A child's effect can rewrite the URL before this listener exists
+    // (effects run child-first), so read once after subscribing.
+    onHash();
+    return () => {
+      window.removeEventListener('hashchange', onHash);
+      window.removeEventListener('popstate', onHash);
+    };
   }, [read]);
 
   const set = useCallback(
@@ -58,4 +65,27 @@ export function useUrlState<T extends string>(
   );
 
   return [value, set];
+}
+
+/**
+ * Set one query parameter on the current hash route.
+ *
+ * `push` adds a history entry, so the browser's Back button returns to the
+ * previous value — used when a person opens something. `replace` rewrites the
+ * current entry — used for keyboard movement and defaults, so walking a list
+ * with j/k does not leave one Back step per row.
+ */
+export function setUrlParam(key: string, value: string, mode: 'push' | 'replace') {
+  const [path, params] = readHash();
+  if (value) params.set(key, value);
+  else params.delete(key);
+  const qs = params.toString();
+  const next = `#/${path}${qs ? `?${qs}` : ''}`;
+  if (next === window.location.hash) return;
+  if (mode === 'push') {
+    window.location.hash = next.slice(1);
+  } else {
+    history.replaceState(null, '', next);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  }
 }
