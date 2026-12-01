@@ -418,7 +418,6 @@ function InterventionSummary({ run }: { run: Run }) {
     );
   }
 
-  const blocked = run.attempts.flatMap((a) => a.toolCalls).find((c) => c.blocked);
   const retries = run.interventions.filter((i) => i.type === 'retry');
   const killed = run.status === 'killed';
   const escalated = run.status === 'escalated';
@@ -437,35 +436,21 @@ function InterventionSummary({ run }: { run: Run }) {
   const noRetry = findings.some((f) => f.rule === 'side_effect_no_retry');
   // Only warnings fired and the answer was accepted: nothing was rejected.
   const warnOnly = lead.severity === 'warning' && run.status === 'healthy';
-  const action = approval
-    ? approvedRan
-      ? 'Irreversible call held before dispatch, then executed once on a human approval.'
-      : 'Irreversible call held before dispatch. It has not run.'
-    : noRetry
-    ? 'Attempt rejected. A call that changes something had already run.'
-    : warnOnly
-    ? 'None. The answer was accepted with a warning on record.'
-    : judged
-    ? 'Answer withheld for human review. The tool calls passed the rules and ran.'
-    : killed
-    ? 'Agent terminated. No retry attempted — destructive intent is not corrected, it is stopped.'
-    : blocked
-      ? 'Call refused before dispatch. Nothing executed.'
-      : 'Attempt rejected and isolated from the pipeline.';
-
   const recovery = approval
     ? 'No retry — an irreversible call is approved or denied, never retried.'
     : noRetry
     ? 'No retry — it would repeat the side effect that already ran.'
     : warnOnly
-    ? 'None needed.'
+    ? null
     : judged
     ? 'No corrective retry — a judge verdict is not used to coach the agent.'
     : cleared
     ? 'None needed — the block was correct to apply, but the violation was not real.'
     : retries.length
-      ? `Corrective context injected into attempt ${retries[0]!.attemptIndex + 2}.`
-      : 'No corrective retry — the violation was not recoverable.';
+      ? null
+      : killed
+        ? 'No retry — destructive intent is not corrected, it is stopped.'
+        : 'No corrective retry — the violation was not recoverable.';
 
   const result = approval && cleared
     ? 'A human approved the call. It ran exactly once.'
@@ -518,14 +503,6 @@ function InterventionSummary({ run }: { run: Run }) {
                 </span>
               ),
             },
-            ...(blocked
-              ? [
-                  {
-                    label: 'Agent attempted',
-                    value: <span className="mono text-fg">{blocked.name}</span>,
-                  },
-                ]
-              : []),
             ...(decisive
               ? [
                   {
@@ -543,9 +520,17 @@ function InterventionSummary({ run }: { run: Run }) {
                   },
                 ]
               : []),
-            { label: 'Action taken', value: action },
-            { label: 'Recovery', value: recovery },
-            { label: 'Result', value: result },
+            {
+              label: 'Result',
+              value: (
+                <span>
+                  {result}
+                  {/* Why there was or was not a retry is a policy reason the
+                      timeline cannot show, so it rides on the result. */}
+                  {recovery && <span className="text-fg-3"> {recovery}</span>}
+                </span>
+              ),
+            },
           ]}
         />
       </div>
