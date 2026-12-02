@@ -38,7 +38,7 @@ const { superviseRun } = await import('../src/harness/runner.js');
 const { checkAction } = await import('../src/harness/check.js');
 const { patchRuntimePolicy, resetRuntimePolicy } = await import('../src/harness/policy.js');
 const { SCENARIOS } = await import('../src/agents/scenarios.js');
-const { initMcp } = await import('../src/mcp/bridge.js');
+const { initMcp, bridges } = await import('../src/mcp/bridge.js');
 const { DEFAULT_POLICY } = await import('../src/types.js');
 type HarnessPolicy = import('../src/types.js').HarnessPolicy;
 type AgentResult = import('../src/types.js').AgentResult;
@@ -83,7 +83,13 @@ const warnings: string[] = [];
 const origWarn = console.warn;
 console.warn = (...a: unknown[]) => warnings.push(a.map(String).join(' '));
 
-const bridge = await initMcp();
+// The frozen case set was written against the bundled service-desk server
+// only. Other MCP servers would add tools to the registry and change how
+// an unknown tool name is judged, so they stay off here.
+process.env.MCP_FILESYSTEM = 'false';
+delete process.env.MCP_SERVERS;
+await initMcp();
+const bridge = bridges.get('servicedesk');
 if (!bridge) throw new Error('MCP demo server did not start; mcp cases cannot be judged');
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

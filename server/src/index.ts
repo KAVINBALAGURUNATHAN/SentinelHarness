@@ -24,7 +24,7 @@ import { JUDGE_MAX_TOOL_CHARS, JUDGE_MODEL, JUDGE_TIMEOUT_MS } from './harness/j
 import { checkAction } from './harness/check.js';
 import { TOOLS, classifyTool } from './harness/tools.js';
 import { describeArgs } from './harness/args.js';
-import { activeBridge, initMcp } from './mcp/bridge.js';
+import { activeBridge, bridges, initMcp, mcpReady } from './mcp/bridge.js';
 import {
   type ReviewDecision,
   getRun,
@@ -42,7 +42,7 @@ import { DEFAULT_POLICY } from './types.js';
 const AGENT_LABEL: Record<string, string> = {
   soc: 'soc-triage',
   support: 'support-resolution',
-  mcp: 'mcp-service-desk',
+  mcp: 'mcp-agent',
 };
 
 /**
@@ -81,6 +81,13 @@ app.get('/api/health', (_req, res) => {
           blocked: activeBridge.dangerousToolNames,
         }
       : null,
+    // Every connected MCP server, the bundled one included.
+    mcpServers: [...bridges.entries()].map(([id, b]) => ({
+      id,
+      server: b.serverName,
+      tools: b.toolNames,
+      blocked: b.dangerousToolNames,
+    })),
     policy: DEFAULT_POLICY,
   });
 });
@@ -98,7 +105,7 @@ app.get('/api/scenarios', (_req, res) => {
       domainLabel: DOMAIN_LABEL[s.domain],
       task: s.task,
       available:
-        (s.llm ? groqEnabled() : true) && (s.requiresMcp ? !!activeBridge : true),
+        (s.llm ? groqEnabled() : true) && mcpReady(s.requiresMcp),
     })),
   );
 });
@@ -446,7 +453,7 @@ await initMcp();
 async function seedDemoRuns(): Promise<void> {
   if (process.env.SENTINEL_SEED_DEMO === 'false') return;
   if (auditStore.stats().runs > 0) return;
-  const seeds = SCENARIOS.filter((s) => !s.llm && (s.requiresMcp ? !!activeBridge : true));
+  const seeds = SCENARIOS.filter((s) => !s.llm && mcpReady(s.requiresMcp));
   console.log(`[sentinel] empty store: supervising ${seeds.length} simulated demo scenarios`);
   for (const scenario of seeds) {
     try {

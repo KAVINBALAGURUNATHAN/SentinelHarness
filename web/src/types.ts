@@ -247,6 +247,8 @@ export interface Health {
   auditStore: string;
   /** Populated when an MCP server was discovered at boot. */
   mcp: { server: string; tools: string[]; blocked: string[] } | null;
+  /** Every connected MCP server. Absent on an older backend. */
+  mcpServers?: { id: string; server: string; tools: string[]; blocked: string[] }[];
   policy: {
     timeoutMs: number;
     maxRetries: number;

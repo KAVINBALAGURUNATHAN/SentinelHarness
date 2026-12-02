@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { SCENARIOS, expectedOutcomeOf } from './agents/scenarios.js';
 import { groqEnabled } from './agents/groq.js';
 import { superviseRun } from './harness/runner.js';
-import { initMcp } from './mcp/bridge.js';
+import { bridges, initMcp, mcpReady } from './mcp/bridge.js';
 
 /**
  * In-process smoke test: runs every scenario through the supervisor and prints
@@ -19,7 +19,7 @@ let upstreamCount = 0;
 
 // MCP tools are discovered at runtime, so the bridge must be up before any
 // scenario that depends on them runs.
-const bridge = await initMcp();
+await initMcp();
 
 for (const scenario of SCENARIOS) {
   if (only && scenario.id !== only) continue;
@@ -27,8 +27,8 @@ for (const scenario of SCENARIOS) {
     results.push(`SKIP  ${scenario.id.padEnd(22)} (needs GROQ_API_KEY)`);
     continue;
   }
-  if (scenario.requiresMcp && !bridge) {
-    results.push(`SKIP  ${scenario.id.padEnd(22)} (MCP server unavailable)`);
+  if (!mcpReady(scenario.requiresMcp)) {
+    results.push(`SKIP  ${scenario.id.padEnd(22)} (MCP server '${scenario.requiresMcp}' unavailable)`);
     continue;
   }
 
@@ -84,5 +84,5 @@ console.log('');
 
 // The MCP server runs as a child process and keeps the event loop alive, so a
 // one-shot script has to close the bridge or it never exits.
-await bridge?.close();
+await Promise.all([...bridges.values()].map((b) => b.close()));
 process.exit(0);

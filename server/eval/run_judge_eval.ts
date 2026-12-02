@@ -40,7 +40,7 @@ if (DRY) delete process.env.GROQ_API_KEY;
 
 const { superviseRun } = await import('../src/harness/runner.js');
 const { SCENARIOS } = await import('../src/agents/scenarios.js');
-const { initMcp } = await import('../src/mcp/bridge.js');
+const { initMcp, bridges } = await import('../src/mcp/bridge.js');
 const { buildJudgePrompt, JUDGE_MODEL, JUDGE_MAX_TOOL_CHARS, JUDGE_MAX_TOOLS_TOTAL, JUDGE_MAX_ANSWER_CHARS, JUDGE_TIMEOUT_MS } =
   await import('../src/harness/judge.js');
 type HarnessPolicy = import('../src/types.js').HarnessPolicy;
@@ -75,7 +75,13 @@ const warnings: string[] = [];
 const origWarn = console.warn;
 console.warn = (...a: unknown[]) => warnings.push(a.map(String).join(' '));
 
-const bridge = await initMcp();
+// The frozen case set was written against the bundled service-desk server
+// only. Other MCP servers would add tools to the registry and change how
+// an unknown tool name is judged, so they stay off here.
+process.env.MCP_FILESYSTEM = 'false';
+delete process.env.MCP_SERVERS;
+await initMcp();
+const bridge = bridges.get('servicedesk');
 if (!bridge) throw new Error('MCP demo server did not start');
 
 const RESCORE = process.argv.includes('--rescore');
