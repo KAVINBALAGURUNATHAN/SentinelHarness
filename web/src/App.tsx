@@ -178,23 +178,6 @@ export default function App() {
   const h = useHarness();
   const [route, navigate] = useHashRoute();
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(() => {
-    try {
-      return localStorage.getItem('sentinel:nav') === 'collapsed';
-    } catch {
-      return false;
-    }
-  });
-  const toggleNav = () => {
-    setCollapsed((c) => {
-      try {
-        localStorage.setItem('sentinel:nav', c ? 'open' : 'collapsed');
-      } catch {
-        /* per-viewer convenience only */
-      }
-      return !c;
-    });
-  };
 
   // ⌘K / Ctrl-K anywhere. Ignored while typing so it never steals a keystroke
   // from a filter box.
@@ -284,72 +267,59 @@ export default function App() {
 
       <div className="flex min-h-0 flex-1">
         {/* ----------------------------------------------------------- sidebar */}
-        <nav
-          className={`hidden shrink-0 flex-col justify-between border-r border-line bg-panel py-2 transition-[width] duration-150 sm:flex ${
-            collapsed ? 'w-12' : 'w-[200px]'
-          }`}
-        >
-          <div className="min-h-0 overflow-y-auto">
-          <ul className="space-y-px px-2">
-            {PRIMARY.map((item) => {
-              const active = route === item.id;
-              return (
-                <li key={item.id}>
-                  <button
-                    onClick={() => navigate(item.id)}
-                    aria-current={active ? 'page' : undefined}
-                    title={collapsed ? item.label : undefined}
-                    className={`relative flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13.5px] transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-info ${
-                      collapsed ? 'justify-center' : ''
-                    } ${
-                      active
-                        ? 'bg-white/[0.06] font-medium text-fg'
-                        : 'text-fg-2 hover:bg-white/[0.03] hover:text-fg'
-                    }`}
-                  >
-                    <span className={active ? 'text-fg' : 'text-fg-3'}>
-                      <NavIcon id={item.id} />
-                    </span>
-                    {!collapsed && item.label}
-                    {!collapsed && item.id === 'incidents' && !!awaitingReview && (
-                      <span
-                        data-testid="review-badge"
-                        title={`${awaitingReview.toLocaleString()} runs awaiting review, across all runs`}
-                        className="tnum ml-auto text-[12px] font-normal text-fg-3"
+        {/* Icon rail, 56px in the layout. Hovering or tabbing into it widens
+            it over the page to show labels and system status, so the content
+            never reflows. */}
+        <nav className="group/nav relative hidden w-14 shrink-0 sm:block" aria-label="Primary">
+          <div className="absolute inset-y-0 left-0 z-30 flex w-14 flex-col justify-between overflow-hidden border-r border-line bg-panel py-2 transition-[width] duration-150 group-hover/nav:w-[216px] group-focus-within/nav:w-[216px] motion-reduce:transition-none">
+            <div className="min-h-0 overflow-y-auto overflow-x-hidden">
+              <ul className="space-y-0.5 px-2">
+                {PRIMARY.map((item) => {
+                  const active = route === item.id;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        onClick={() => navigate(item.id)}
+                        aria-current={active ? 'page' : undefined}
+                        aria-label={item.label}
+                        title={item.label}
+                        className={`relative flex h-9 w-full items-center gap-3 rounded-md px-[12px] text-left text-[13.5px] transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-info ${
+                          active
+                            ? 'bg-white/[0.07] font-medium text-fg'
+                            : 'text-fg-2 hover:bg-white/[0.04] hover:text-fg'
+                        }`}
                       >
-                        {awaitingReview.toLocaleString()}
-                      </span>
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          {!collapsed && <SystemStatus h={h} />}
-          </div>
+                        <span className={active ? 'text-fg' : 'text-fg-3'}>
+                          <NavIcon id={item.id} />
+                        </span>
+                        <span className="whitespace-nowrap opacity-0 transition-opacity duration-150 group-hover/nav:opacity-100 group-focus-within/nav:opacity-100">
+                          {item.label}
+                        </span>
+                        {item.id === 'incidents' && !!awaitingReview && (
+                          <span
+                            data-testid="review-badge"
+                            title={`${awaitingReview.toLocaleString()} runs awaiting review, across all runs`}
+                            className="tnum absolute left-[22px] top-[3px] min-w-[16px] rounded-full border border-warn/30 bg-warn-dim px-1 text-center text-[10.5px] font-medium leading-[14px] text-warn group-hover/nav:static group-hover/nav:ml-auto group-focus-within/nav:static group-focus-within/nav:ml-auto"
+                          >
+                            {awaitingReview.toLocaleString()}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="w-[216px] opacity-0 transition-opacity duration-150 group-hover/nav:opacity-100 group-focus-within/nav:opacity-100">
+                <SystemStatus h={h} />
+              </div>
+            </div>
 
-          {/* Quiet status: one line, and the collapse control beside it. */}
-          <div
-            className={`flex items-center gap-2 border-t border-line px-4 pt-3 ${
-              collapsed ? 'flex-col' : 'justify-between'
-            }`}
-          >
-            <span
-              className="flex min-w-0 items-center gap-2 text-[12px] text-fg-3"
-              title={systemLabel}
-            >
+            <div className="flex h-9 items-center gap-3 border-t border-line px-[22px] pt-2" title={systemLabel}>
               <Dot tone={systemTone} />
-              {!collapsed && <span className="truncate">{systemLabel}</span>}
-            </span>
-            <button
-              onClick={toggleNav}
-              aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
-              className="text-fg-3 transition-colors hover:text-fg-2"
-            >
-              <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
-                <path d={collapsed ? 'M6 3.5 10.5 8 6 12.5' : 'M10 3.5 5.5 8 10 12.5'} strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
+              <span className="whitespace-nowrap text-[12px] text-fg-3 opacity-0 transition-opacity duration-150 group-hover/nav:opacity-100 group-focus-within/nav:opacity-100">
+                {systemLabel}
+              </span>
+            </div>
           </div>
         </nav>
 
@@ -440,11 +410,15 @@ function SystemStatus({ h }: { h: Harness }) {
       title: health.llm ? `${health.llm.provider} / ${health.llm.model}` : 'No model key configured',
     },
   ];
-  if (health.mcp) {
+  // Count every connected server, not just the bundled one.
+  const servers = health.mcpServers ?? (health.mcp ? [{ id: 'mcp', ...health.mcp }] : []);
+  if (servers.length) {
+    const tools = servers.reduce((n, s) => n + s.tools.length, 0);
+    const blocked = servers.reduce((n, s) => n + s.blocked.length, 0);
     rows.push({
       label: 'MCP tools',
-      value: `${health.mcp.tools.length} · ${health.mcp.blocked.length} blocked`,
-      title: `${health.mcp.server}: ${health.mcp.tools.join(', ')}`,
+      value: `${tools} · ${blocked} blocked`,
+      title: servers.map((s) => `${s.server}: ${s.tools.length} tools`).join(', '),
     });
   }
   rows.push({

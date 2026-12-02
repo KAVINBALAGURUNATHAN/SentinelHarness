@@ -29,7 +29,8 @@ screen-by-screen and reconcile later.
   scale. Headings stay close to body size.
 - **Subtle borders and consistent radii.** Depth comes from surface + 1px
   border, never from shadow stacks.
-- **Limited colour.** The palette is neutral zinc; colour is reserved for
+- **Limited colour.** The palette is a navy-tinted dark (adopted from the alt UI
+  in Dec 2026); colour is reserved for
   system state (`ok` / `warn` / `danger` / `info`) and means something every
   time it appears.
 - **Strong information density.** Compact tables, tabular numerals in columns,
@@ -80,7 +81,7 @@ it shows supervision happening. Everything else needs an argument. Respect
 
 ## Verifying changes
 
-- `cd server && npm run smoke` — 20 scenarios. The 14 `sim_*` are deterministic
+- `cd server && npm run smoke` — 22 scenarios. The 16 `sim_*` are deterministic
   and offline. smoke loads `.env`, so the 6 `llm_*` run and spend Groq tokens
   whenever a key is present — prefix `GROQ_API_KEY=` to skip them.
 - `npm run verify:store` — store contract, SQLite and the JSONL fallback.

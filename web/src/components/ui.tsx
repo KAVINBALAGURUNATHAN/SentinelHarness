@@ -85,19 +85,76 @@ export function StatusIndicator({
   withLabel?: boolean;
 }) {
   const tone = STATUS_TONE[status];
+  // A low-alpha tinted pill with a glyph: the glyph carries the state for
+  // anyone who cannot tell the tints apart, the word stays readable.
   return (
-    <span className="inline-flex items-center gap-2 text-fg-2" title={STATUS_LABEL[status]}>
-      <span
-        className={`h-1.5 w-1.5 ${TONE_DOT[tone]} ${status === 'running' ? 'live' : ''}`}
-        aria-hidden
-      />
-      {withLabel && (
-        <span className="whitespace-nowrap text-[13px]">
-          {STATUS_LABEL[status]}
-        </span>
-      )}
+    <span
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-px text-[12px] font-medium leading-[18px] ${TONE_PILL[tone]}`}
+      title={STATUS_LABEL[status]}
+    >
+      <StatusGlyph status={status} />
+      {withLabel && <span>{STATUS_LABEL[status]}</span>}
     </span>
   );
+}
+
+const TONE_PILL: Record<Tone, string> = {
+  ok: 'border-ok/25 bg-ok-dim text-ok',
+  warn: 'border-warn/25 bg-warn-dim text-warn',
+  danger: 'border-danger/25 bg-danger-dim text-danger',
+  info: 'border-info/25 bg-info-dim text-info',
+  neutral: 'border-line-strong bg-raised text-fg-2',
+};
+
+function StatusGlyph({ status }: { status: RunStatus }) {
+  const common = {
+    viewBox: '0 0 16 16',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.8,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+  };
+  switch (status) {
+    case 'running':
+      return (
+        <svg {...common} className="live h-3 w-3 shrink-0">
+          <circle cx="8" cy="8" r="5.5" strokeDasharray="26" strokeDashoffset="8" />
+        </svg>
+      );
+    case 'healthy':
+    case 'healed':
+    case 'cleared':
+      return (
+        <svg {...common} className="h-3 w-3 shrink-0">
+          <circle cx="8" cy="8" r="6" />
+          <path d="M5.5 8l2 2 3.5-3.5" />
+        </svg>
+      );
+    case 'killed':
+      return (
+        <svg {...common} className="h-3 w-3 shrink-0">
+          <circle cx="8" cy="8" r="6" />
+          <path d="M6 6l4 4M10 6l-4 4" />
+        </svg>
+      );
+    case 'review':
+      return (
+        <svg {...common} className="h-3 w-3 shrink-0">
+          <circle cx="8" cy="8" r="6" />
+          <path d="M8 5v3l2 1.5" />
+        </svg>
+      );
+    default: // escalated, isolated
+      return (
+        <svg {...common} className="h-3 w-3 shrink-0">
+          <path d="M8 2.5l6 10.5H2z" />
+          <path d="M8 6.5v2.5" />
+          <path d="M8 11h.01" />
+        </svg>
+      );
+  }
 }
 
 export function Dot({ tone, live }: { tone: Tone; live?: boolean }) {

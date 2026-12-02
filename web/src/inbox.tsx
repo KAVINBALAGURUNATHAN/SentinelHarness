@@ -3,8 +3,12 @@ import { api } from './api';
 import type { RouteId } from './App';
 import { RunView } from './components/RunView';
 import {
+  DataTable,
   Dot,
   EmptyState,
+  StatusIndicator,
+  clockTime,
+  ms,
   STATUS_LABEL,
   STATUS_TONE,
   SearchInput,
@@ -67,7 +71,10 @@ function SplitInbox<T extends InboxItem>({
   detail,
   selectedId,
   backLabel,
+  onBackWide,
 }: {
+  /** When set, a wide screen also shows a back link above the list. */
+  onBackWide?: () => void;
   title: string;
   meta?: ReactNode;
   toolbar: ReactNode;
@@ -178,6 +185,19 @@ function SplitInbox<T extends InboxItem>({
           aria-label={`${title} list`}
         >
           <div className="border-b border-line px-4 pb-2.5 pt-3">
+            {wide && onBackWide && (
+              <button
+                type="button"
+                onClick={onBackWide}
+                data-testid="inbox-back-wide"
+                className="mb-1.5 inline-flex items-center gap-1 text-[12.5px] text-fg-3 hover:text-fg"
+              >
+                <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+                  <path d="M10 3.5 5.5 8 10 12.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                All {title.toLowerCase()}
+              </button>
+            )}
             <div className="flex items-baseline justify-between gap-3">
               <h1 className="text-[15px] font-semibold text-fg">{title}</h1>
               {meta}
@@ -413,57 +433,147 @@ export function RunsInbox({
   // the window as the whole store.
   const truncated = h.stats.runs > h.runs.length;
   const filtered = query.trim() !== '' || outcome !== 'all';
+  const wide = useWide();
+
+  const countLabel = filtered
+    ? `${items.length} of ${h.runs.length}`
+    : truncated
+      ? `${h.runs.length} most recent of ${h.stats.runs.toLocaleString()}`
+      : `${h.runs.length} runs`;
+
+  const toolbar = (
+    <>
+      <SearchInput
+        label="Filter runs"
+        testId="runs-search"
+        value={query}
+        onChange={setQuery}
+        placeholder="Search runs"
+        className="min-w-0 flex-1"
+      />
+      <Select label="Outcome" testId="runs-outcome" value={outcome} onChange={setOutcome} options={OUTCOME_FILTERS} />
+    </>
+  );
+
+  const emptyState = filtered ? (
+    <EmptyState title="No runs match this filter" hint="Clear the filter to see every loaded run." />
+  ) : (
+    <EmptyState
+      title="No runs yet"
+      hint="Start one from Try it on the Overview, or press ⌘K and pick a scenario."
+    />
+  );
+
+  // Nothing open on a wide screen: every loaded run as one full-width table.
+  // Picking a row opens the split view on that run.
+  if (wide && !runId) {
+    return (
+      <div className="h-full overflow-y-auto p-4 sm:p-6">
+        <section className="surface mx-auto max-w-[1280px] overflow-hidden" aria-label="Runs">
+          <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+            <h1 className="text-[15px] font-semibold text-fg">Runs</h1>
+            <span className="tnum text-[12.5px] text-fg-3" data-testid="runs-count">
+              {countLabel}
+            </span>
+            <div className="ml-auto flex w-full max-w-[460px] items-center gap-2">{toolbar}</div>
+          </div>
+          <DataTable
+            testId="runs-table"
+            rows={items}
+            rowKey={(i) => i.runId}
+            onRowClick={(i) => setUrlParam('run', i.runId, 'push')}
+            empty={emptyState}
+            minWidth="min-w-[760px]"
+            columns={[
+              {
+                key: 'time',
+                header: 'Time',
+                width: 'w-[92px]',
+                cell: (i) => <span className="tnum text-fg-3">{clockTime(i.run.startedAt)}</span>,
+              },
+              {
+                key: 'id',
+                header: 'Run',
+                width: 'w-[96px]',
+                cell: (i) => <span className="mono text-fg-3">{shortId(i.run.id)}</span>,
+              },
+              {
+                key: 'scenario',
+                header: 'Scenario',
+                cell: (i) => (
+                  <span className="block min-w-0" data-testid={`runs-table-row-${i.runId}`} data-run-id={i.runId}>
+                    <span className="mono block truncate text-fg">{i.run.scenario}</span>
+                    {i.label && (
+                      <span className="block truncate text-[12.5px] text-fg-3">{i.label}</span>
+                    )}
+                  </span>
+                ),
+              },
+              {
+                key: 'status',
+                header: 'Status',
+                width: 'w-[170px]',
+                cell: (i) => <StatusIndicator status={i.run.status} />,
+              },
+              {
+                key: 'attempts',
+                header: 'Attempts',
+                align: 'right',
+                width: 'w-[84px]',
+                cell: (i) => <span className="tnum text-fg-2">{i.run.attempts.length}</span>,
+              },
+              {
+                key: 'interventions',
+                header: 'Interventions',
+                align: 'right',
+                width: 'w-[112px]',
+                cell: (i) => <span className="tnum text-fg-2">{i.run.interventions.length}</span>,
+              },
+              {
+                key: 'duration',
+                header: 'Duration',
+                align: 'right',
+                width: 'w-[92px]',
+                cell: (i) => (
+                  <span className="tnum text-fg-3">
+                    {i.run.endedAt ? ms(i.run.endedAt - i.run.startedAt) : '—'}
+                  </span>
+                ),
+              },
+            ]}
+          />
+        </section>
+      </div>
+    );
+  }
 
   return (
     <SplitInbox
       title="Runs"
       backLabel="Runs"
+      onBackWide={() => setUrlParam('run', '', 'push')}
       meta={
         <span className="tnum text-[12px] text-fg-3" data-testid="runs-count">
-          {filtered
-            ? `${items.length} of ${h.runs.length}`
-            : truncated
-              ? `${h.runs.length} most recent of ${h.stats.runs.toLocaleString()}`
-              : `${h.runs.length} runs`}
+          {countLabel}
         </span>
       }
-      toolbar={
-        <>
-          <SearchInput
-            label="Filter runs"
-            testId="runs-search"
-            value={query}
-            onChange={setQuery}
-            placeholder="Search runs"
-            className="min-w-0 flex-1"
-          />
-          <Select label="Outcome" testId="runs-outcome" value={outcome} onChange={setOutcome} options={OUTCOME_FILTERS} />
-        </>
-      }
+      toolbar={toolbar}
       items={items}
       rowTestId={(i) => `run-row-${i.runId}`}
       selectedId={runId}
-      empty={
-        filtered ? (
-          <EmptyState title="No runs match this filter" hint="Clear the filter to see every loaded run." />
-        ) : (
-          <EmptyState
-            title="No runs yet"
-            hint="Start one from Try it on the Overview, or press ⌘K and pick a scenario."
-          />
-        )
-      }
+      empty={emptyState}
       renderRow={(i) => (
         <span className="block">
           <span className="flex items-center gap-2">
-            <Dot tone={STATUS_TONE[i.run.status]} live={i.run.status === 'running'} />
             <span className="mono min-w-0 truncate text-[12.5px] text-fg">{i.run.scenario}</span>
             <span className="ml-auto" />
             <When ts={i.run.startedAt} />
           </span>
-          <span className="mt-0.5 flex items-baseline gap-2 pl-3.5">
+          <span className="mt-0.5 flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate text-[13px] text-fg-3">{i.label || i.run.agentName}</span>
-            <span className="shrink-0 text-[12.5px] text-fg-2">{STATUS_LABEL[i.run.status]}</span>
+            <span className="shrink-0">
+              <StatusIndicator status={i.run.status} />
+            </span>
           </span>
         </span>
       )}
@@ -550,7 +660,6 @@ export function ReviewInbox({
             <Dot tone={openTotal ? 'warn' : 'neutral'} />
             <span>
               <span className="tnum font-medium text-fg-2">{openTotal.toLocaleString()}</span> awaiting
-              across all runs
             </span>
           </span>
         )
@@ -597,17 +706,15 @@ export function ReviewInbox({
           </div>
         </>
       }
+      // Only said when it changes what the list means: some waiting runs are
+      // older than the loaded page and so are not in it.
       notice={
         openTotal !== null && openTotal > openLoaded ? (
           <p className="border-b border-line px-4 py-1.5 text-[12px] text-fg-3">
             {openLoaded} of the {openTotal.toLocaleString()} awaiting review are in the {scope}; older
             ones are not listed.
           </p>
-        ) : (
-          <p className="border-b border-line px-4 py-1.5 text-[12px] text-fg-3">
-            Stopped or paused runs in the {scope}.
-          </p>
-        )
+        ) : null
       }
       items={items}
       rowTestId={(i) => `incident-row-${i.key}`}
@@ -627,33 +734,27 @@ export function ReviewInbox({
       }
       renderRow={(i) => {
         const inc = i.incident;
+        // Two short lines: what it touched, and where it stands. The full
+        // title and scenario are in the tooltip, the search, and the detail.
         return (
-          <span className="block" data-severity={inc.severity}>
+          <span
+            className="block"
+            data-severity={inc.severity}
+            title={`${inc.title}\n${inc.scenario}`}
+          >
             <span className="flex items-center gap-2">
-              <Dot tone={STATUS_TONE[inc.run.status]} />
-              <span className="min-w-0 truncate text-[13px] text-fg" title={inc.title}>
-                {/* The tool is on the line below; the title need not repeat it. */}
-                {inc.tool ? inc.title.replace(` — ${inc.tool}`, '') : inc.title}
-              </span>
+              {inc.tool ? (
+                <span className="mono min-w-0 truncate text-[13px] text-fg" data-field="tool">
+                  {inc.tool}
+                </span>
+              ) : (
+                <span className="min-w-0 truncate text-[13px] text-fg">{inc.title}</span>
+              )}
               <span className="ml-auto" />
               <When ts={inc.detectedAt} />
             </span>
-            <span className="mt-0.5 flex items-baseline gap-2 pl-3.5">
-              <span className="mono min-w-0 truncate text-[12px] text-fg-3">
-                {inc.scenario}
-                {inc.tool && (
-                  <>
-                    {' · '}
-                    <span data-field="tool">{inc.tool}</span>
-                  </>
-                )}
-              </span>
-              {/* Rows awaiting a decision sit under a header that says so. */}
-              {inc.status !== 'open' && (
-                <span className="ml-auto shrink-0 text-[12.5px] text-fg-2">
-                  {STATUS_LABEL[inc.run.status]}
-                </span>
-              )}
+            <span className="mt-1 block">
+              <StatusIndicator status={inc.run.status} />
             </span>
           </span>
         );

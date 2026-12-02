@@ -24,11 +24,23 @@ const runParam = (page: Page) =>
 test('runs list: j/k and arrow keys move the selection, and the URL follows it', async ({
   page,
 }) => {
+  // With nothing open, a wide screen shows every run as one table.
   await page.goto('/#/runs');
-  await expect.poll(async () => runRows(page).count()).toBeGreaterThan(3);
-  const ids = await runRows(page).evaluateAll((els) => els.map((e) => e.getAttribute('data-run-id')));
+  const tableRows = page.locator('[data-testid^="runs-table-row-"]');
+  await expect.poll(async () => tableRows.count()).toBeGreaterThan(3);
+  expect(runParam(page)).toBeNull();
 
-  // A wide screen always has something open: the first row, in the URL.
+  // Picking a row opens the split view on that run. Other tests start runs in
+  // parallel and the table re-sorts, so take the id from the URL it opened.
+  await tableRows.first().click();
+  await expect.poll(() => runParam(page)).toBeTruthy();
+  const opened = runParam(page)!;
+  await expect(page.getByTestId('run-view')).toHaveAttribute('data-run-id', opened);
+  await expect.poll(async () => runRows(page).count()).toBeGreaterThan(3);
+
+  // Start the keyboard checks from the top row.
+  const ids = await runRows(page).evaluateAll((els) => els.map((e) => e.getAttribute('data-run-id')));
+  await runRows(page).first().click();
   await expect.poll(() => runParam(page)).toBe(ids[0]);
   await expect(page.getByTestId('run-view')).toHaveAttribute('data-run-id', ids[0]!);
 

@@ -26,7 +26,8 @@ test('a held run can be denied, allowed, or escalated', async ({ page, request }
   await expect(page.getByTestId('btn-review-deny')).toBeVisible();
   await expect(page.getByTestId('btn-review-allow')).toBeVisible();
   await expect(page.getByTestId('btn-review-escalate')).toBeVisible();
-  await expect(page.getByText(/you cannot settle it either/i)).toBeVisible();
+  // Each answer's effect is on its button and under "Why?".
+  await expect(page.getByTestId('btn-review-escalate')).toHaveAttribute('title', /cannot settle it either/i);
 
   await page.getByTestId('btn-review-escalate').click();
 

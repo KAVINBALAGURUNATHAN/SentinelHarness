@@ -56,60 +56,48 @@ const OUTCOMES: { label: string; plain: string; tone: Tone }[] = [
   { label: 'Sent to a human', plain: 'ambiguous, so a person decides', tone: 'warn' },
 ];
 
-function StepArrow() {
+/**
+ * The runtime boundary, left to right: what a single tool call passes through.
+ * One line, so the page opens on the mechanism rather than a paragraph. The
+ * audit store is the one the runtime reports; nothing here is a placeholder.
+ */
+function BoundaryStrip({ h, onViewAudit }: { h: Harness; onViewAudit: () => void }) {
+  const stages: { name: string; tag: string; tone?: Tone; title: string }[] = [
+    { name: 'Agent', tag: 'untrusted', tone: 'warn', title: 'The agent decides which tool to call. Nothing it asks for is trusted.' },
+    { name: 'Sandbox', tag: 'allowlist · budgets', title: 'Does the tool exist, is it allowed, is the call within its time and call budget?' },
+    { name: 'Detector', tag: 'explainable rules', title: 'Deterministic rules over what the attempt actually did.' },
+    { name: 'Controller', tag: 'retry · stop · ask', title: 'Correct and retry, stop and escalate, or pause for a person.' },
+    {
+      name: 'Audit log',
+      tag: h.health?.auditStore ?? 'audit store',
+      title: 'Every decision is recorded with the rule that fired and a state snapshot.',
+    },
+  ];
   return (
-    <div className="hidden items-center justify-center text-line-strong lg:flex" aria-hidden>
-      <svg viewBox="0 0 24 12" className="h-3 w-6" fill="none" stroke="currentColor" strokeWidth="1.4">
-        <path d="M1 6h20M16 1.5 21 6l-5 4.5" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </div>
-  );
-}
-
-function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0 px-4 py-3">
-      <p className="flex items-baseline gap-2 text-[13.5px] font-medium text-fg">
-        <span className="text-[12px] font-normal text-fg-3">{n}</span>
-        {title}
-      </p>
-      <div className="mt-1 pl-[18px] text-[13px] leading-relaxed text-fg-3">{children}</div>
-    </div>
-  );
-}
-
-function HowItWorks({ onViewAudit }: { onViewAudit: () => void }) {
-  return (
-    <section className="surface" aria-label="How Sentinel works">
-      <div className="grid lg:grid-cols-[minmax(0,1fr)_32px_minmax(0,1fr)_32px_minmax(0,1.2fr)]">
-        <Step n={1} title="Agent requests a tool call">
-          The AI agent decides for itself which tool to use. Sentinel treats it as{' '}
-          <span className="text-fg-2">untrusted</span>.
-        </Step>
-        <StepArrow />
-        <Step n={2} title="Sentinel checks it against policy">
-          Before anything runs: does the tool exist, is the agent allowed to use it, is
-          it within budget?
-        </Step>
-        <StepArrow />
-        <Step n={3} title="Sentinel acts on the result">
-          <ul className="space-y-0.5">
-            {OUTCOMES.map((o) => (
-              <li key={o.label} className="flex min-w-0 items-center gap-2">
-                <Dot tone={o.tone} />
-                <span className="shrink-0 text-fg-2">{o.label}</span>
-                <span className="truncate">— {o.plain}</span>
-              </li>
-            ))}
-          </ul>
-        </Step>
-      </div>
-      <p className="flex flex-wrap items-baseline gap-x-2 border-t border-line px-4 py-2 text-[12.5px] text-fg-3">
-        Every decision is written to the audit log.
-        <button onClick={onViewAudit} className="text-fg-2 hover:text-fg hover:underline">
-          View audit log
-        </button>
-      </p>
+    <section className="surface flex flex-wrap items-center gap-x-2 gap-y-2 px-4 py-2.5" aria-label="Runtime boundary">
+      <span className="mr-2 text-[12.5px] text-fg-3">Every tool call passes through</span>
+      {stages.map((st, i) => (
+        <span key={st.name} className="flex items-center gap-2" title={st.title}>
+          {i > 0 && (
+            <svg viewBox="0 0 16 16" className="h-3 w-3 text-line-strong" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+              <path d="M3 8h10M9.5 4.5 13 8l-3.5 3.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          )}
+          <span className="text-[13px] font-medium text-fg">{st.name}</span>
+          <span
+            className={`rounded border px-1.5 text-[11.5px] leading-[18px] ${
+              st.tone === 'warn'
+                ? 'border-warn/25 bg-warn-dim text-warn'
+                : 'border-line-strong bg-raised text-fg-3'
+            } ${st.name === 'Audit log' ? 'mono' : ''}`}
+          >
+            {st.tag}
+          </span>
+        </span>
+      ))}
+      <button onClick={onViewAudit} className="ml-auto text-[12.5px] text-fg-3 hover:text-fg hover:underline">
+        View audit log
+      </button>
     </section>
   );
 }
@@ -192,23 +180,31 @@ function TryIt({
         )
       ) : (
         <ul className="divide-y divide-line/60">
+          <li
+            aria-hidden
+            className="hidden grid-cols-[minmax(0,1fr)_180px_170px_72px] gap-x-4 px-4 py-2 text-[12px] font-medium text-fg-3 md:grid"
+          >
+            <span>Scenario</span>
+            <span>Domain</span>
+            <span>Expected result</span>
+            <span />
+          </li>
           {rows.map(({ s, plain }) => {
-            const e = EXPECTED[s!.expectedOutcome] ?? EXPECTED.healthy;
             const busy = running === s!.id || h.starting === s!.id;
             return (
               <li
                 key={s!.id}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-2 md:grid-cols-[minmax(0,1fr)_170px_150px_auto]"
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-2.5 md:grid-cols-[minmax(0,1fr)_180px_170px_72px]"
               >
-                <span className="truncate text-[13.5px] text-fg" title={s!.description}>
-                  {plain}
+                <span className="min-w-0" title={s!.description}>
+                  <span className="block truncate text-[13.5px] text-fg">{plain}</span>
+                  <span className="mono block truncate text-[12px] text-fg-3">{s!.id}</span>
                 </span>
-                <span className="mono hidden truncate text-[12.5px] text-fg-3 md:block">
-                  {s!.id}
+                <span className="hidden truncate text-[13px] text-fg-2 md:block">
+                  {s!.domainLabel.replace(/\s*\(.*\)\s*$/, '')}
                 </span>
-                <span className="hidden items-center gap-2 text-[13px] text-fg-2 md:flex">
-                  <Dot tone={e.tone} />
-                  {e.label}
+                <span className="hidden md:block">
+                  <StatusIndicator status={s!.expectedOutcome} />
                 </span>
                 <Button
                   size="sm"
@@ -297,7 +293,9 @@ function LatestRuns({
                 <span className="hidden truncate text-[13px] text-fg-3 md:block">
                   {scenarioLabel(h, r.scenario)}
                 </span>
-                <StatusIndicator status={r.status} />
+                <span className="justify-self-start">
+                  <StatusIndicator status={r.status} />
+                </span>
               </button>
             </li>
           ))}
@@ -330,7 +328,7 @@ export function OverviewPage({
           fixes, or escalates the unsafe ones.
         </h1>
       </header>
-      <HowItWorks onViewAudit={() => onNavigate('audit')} />
+      <BoundaryStrip h={h} onViewAudit={() => onNavigate('audit')} />
       <TryIt h={h} onOpenRun={onOpenRun} />
       <Telemetry h={h} />
       <LatestRuns h={h} onOpenRun={onOpenRun} onAllRuns={() => onNavigate('runs')} />

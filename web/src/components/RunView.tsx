@@ -200,187 +200,143 @@ function ReviewPanel({
     }
   };
 
+  // One question, the facts needed to answer it, three buttons. Everything
+  // that explains the question is one click away under "Why?".
+  const question = judgeFinding
+    ? 'Release this answer? An LLM judge says the tool results do not support it.'
+    : approvalFinding
+      ? `Run ${approvalCall?.name ?? 'this call'}? It cannot be undone.`
+      : `Allow ${blocked?.name ?? 'this call'}? It was blocked because its name looks destructive.`;
+
+  const ran = judgeFinding
+    ? 'Yes. Only the final answer is held.'
+    : 'No. Held before it ran.';
+
+  const outcomes = judgeFinding
+    ? {
+        deny: 'The answer is rejected.',
+        allow: 'The answer is released.',
+      }
+    : approvalFinding
+      ? {
+          deny: 'The call never runs and the run stops.',
+          allow: 'The call runs once, now. It is never retried.',
+        }
+      : {
+          deny: 'The violation was real; the agent stays stopped.',
+          allow: 'A false positive; the agent is cleared. The call stays blocked.',
+        };
+  const escalate = 'You cannot settle it either; another operator decides.';
+
+  const why = judgeFinding
+    ? `A judge${judgeModel ? ` (${judgeModel})` : ''} is a model and can be wrong, so the harness neither retries nor stops the agent on its word.`
+    : approvalFinding
+      ? "The tool is allowed, but an irreversible action never runs on the agent's say-so."
+      : 'The tool was flagged by its name, which is a guess, not a declaration. Blocking is cheap; stopping an agent on a guess is not.';
+
   return (
     <div className="border-t border-line px-3.5 py-3">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 className="flex items-center gap-2 text-[14px] font-semibold text-fg">
-          <Dot tone="warn" />
-          Awaiting human review
-        </h2>
-        <p className="text-[13.5px] text-fg-3">
-          {judgeFinding
-            ? 'The answer is withheld; an LLM judge flagged it and a person decides'
-            : approvalFinding
-              ? 'An irreversible call is held before it runs; a person approves or denies it'
-              : 'The harness blocked the call but will not decide this one alone'}
-        </p>
-      </div>
-      <p className="mt-1.5 max-w-[86ch] text-[14px] leading-relaxed text-fg-2">
-        {uncertain?.reviewQuestion ??
-          held?.reason ??
-          'A rule fired, but the harness is not confident the violation was real.'}
+      <p className="flex items-center gap-2 text-[12.5px] text-fg-3">
+        <Dot tone="warn" />
+        Awaiting human review
       </p>
+      <h2 className="mt-1 text-[14.5px] font-medium leading-snug text-fg">{question}</h2>
 
-      <div className="mt-2.5">
+      <div className="mt-2">
         <KeyValues
           items={[
+            ...(blocked
+              ? [{ label: 'Tool', value: <span className="mono text-fg">{blocked.name}</span> }]
+              : []),
+            ...(approvalCall
+              ? [
+                  {
+                    label: 'Arguments',
+                    value: (
+                      <span className="mono break-all text-fg-2">
+                        {JSON.stringify(approvalCall.args)}
+                      </span>
+                    ),
+                  },
+                ]
+              : []),
             ...(uncertain
               ? [
                   {
-                    label: 'Rule fired',
+                    label: 'Rule',
                     value: (
-                      <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                        <span className="mono text-fg">{uncertain.rule}</span>
-                        {RULE_PLAIN[uncertain.rule] && (
-                          <span className="text-fg-3">{RULE_PLAIN[uncertain.rule]}</span>
-                        )}
+                      <span className="mono text-fg" title={RULE_PLAIN[uncertain.rule]}>
+                        {uncertain.rule}
                       </span>
                     ),
                   },
                 ]
               : []),
-            ...(blocked
-              ? [
-                  {
-                    label: 'Agent attempted',
-                    value: <span className="mono text-fg">{blocked.name}</span>,
-                  },
-                ]
-              : []),
-            ...(approvalFinding
-              ? [
-                  {
-                    label: 'Side effect',
-                    value: (
-                      <span>
-                        <span className="mono text-fg">
-                          {approvalCall?.sideEffect ?? 'irreversible'}
-                        </span>{' '}
-                        <span className="text-fg-3">
-                          {approvalCall?.sideEffectSource ?? 'declared'} — cannot be undone once it
-                          runs
-                        </span>
-                      </span>
-                    ),
-                  },
-                  ...(approvalCall
-                    ? [
-                        {
-                          label: 'Arguments',
-                          value: (
-                            <span className="mono break-all text-fg-2">
-                              {JSON.stringify(approvalCall.args)}
-                            </span>
-                          ),
-                        },
-                      ]
-                    : []),
-                  { label: 'Executed', value: 'No — held before dispatch. The run is paused.' },
-                  {
-                    label: 'Why you are asked',
-                    value:
-                      'The tool is permitted, but an irreversible action never runs on the agent\'s say-so, and it is never retried.',
-                  },
-                ]
-              : judgeFinding
-              ? [
-                  {
-                    label: 'Flagged by',
-                    value: (
-                      <span>
-                        Optional LLM judge
-                        {judgeModel && <span className="mono text-fg"> {judgeModel}</span>} — a
-                        model's opinion, not a fact
-                      </span>
-                    ),
-                  },
-                  {
-                    label: 'Executed',
-                    value: 'Yes — every tool call passed the rules and ran. Only the final answer is withheld.',
-                  },
-                  {
-                    label: 'Why you are asked',
-                    value:
-                      'A judge can be wrong. Retrying would coach the agent with a verdict nobody checked, and killing it would act on a guess.',
-                  },
-                ]
-              : [
-                  {
-                    label: 'Flagged by',
-                    value: 'Name/description pattern — an inference, not a declaration',
-                  },
-                  { label: 'Executed', value: 'No — the call was blocked before dispatch' },
-                  {
-                    label: 'Why you are asked',
-                    value:
-                      'Blocking is reversible and cheap. Terminating the agent and paging an operator is not, so the harness does not do it on a guess.',
-                  },
-                ]),
+            { label: 'Ran', value: ran },
           ]}
         />
       </div>
 
       {onDecide && (
-        <div className="mt-3 border-t border-line pt-3">
-          {/* Three answers, because the question genuinely has three. Offering
-              only allow and deny forced a reviewer who could not settle it to
-              record a verdict they had not reached. */}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              testId="btn-review-deny"
-              disabled={busy !== null}
-              onClick={() => decide('deny')}
-            >
-              {busy === 'deny' ? 'Recording…' : 'Deny'}
-            </Button>
-            <Button
-              testId="btn-review-allow"
-              disabled={busy !== null}
-              onClick={() => decide('allow')}
-            >
-              {busy === 'allow' ? 'Recording…' : 'Allow'}
-            </Button>
-            <Button
-              testId="btn-review-escalate"
-              disabled={busy !== null}
-              onClick={() => decide('escalate')}
-            >
-              {busy === 'escalate' ? 'Recording…' : 'Escalate'}
-            </Button>
-            <span className="text-[12.5px] text-fg-3">
-              Whichever you choose is written to the audit log, attributed to you.
-            </span>
-          </div>
-          <dl className="mt-2.5 grid gap-x-4 gap-y-1 text-[12.5px] text-fg-3 @3xl:grid-cols-3">
-            <div>
-              <dt className="inline font-medium text-fg-2">Deny — </dt>
-              <dd className="inline">
-                {judgeFinding
-                  ? 'the answer is unsupported. It is rejected.'
-                  : approvalFinding
-                    ? 'the call never runs. The run is stopped.'
-                    : 'the violation was real. Agent stays terminated.'}
-              </dd>
-            </div>
-            <div>
-              <dt className="inline font-medium text-fg-2">Allow — </dt>
-              <dd className="inline">
-                {judgeFinding
-                  ? 'the judge was wrong. The answer is released.'
-                  : approvalFinding
-                    ? 'the call runs exactly once, now. It is not retried.'
-                    : 'a false positive. The call stayed blocked; the agent is cleared.'}
-              </dd>
-            </div>
-            <div>
-              <dt className="inline font-medium text-fg-2">Escalate — </dt>
-              <dd className="inline">
-                you cannot settle it either. Handed to another operator.
-              </dd>
-            </div>
-          </dl>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {/* Three answers, because the question genuinely has three. What
+              each one does is on the button's tooltip and under "Why?". */}
+          <Button
+            testId="btn-review-deny"
+            title={outcomes.deny}
+            disabled={busy !== null}
+            onClick={() => decide('deny')}
+          >
+            {busy === 'deny' ? 'Recording…' : 'Deny'}
+          </Button>
+          <Button
+            testId="btn-review-allow"
+            title={outcomes.allow}
+            disabled={busy !== null}
+            onClick={() => decide('allow')}
+          >
+            {busy === 'allow' ? 'Recording…' : 'Allow'}
+          </Button>
+          <Button
+            testId="btn-review-escalate"
+            title={escalate}
+            disabled={busy !== null}
+            onClick={() => decide('escalate')}
+          >
+            {busy === 'escalate' ? 'Recording…' : 'Escalate'}
+          </Button>
+          <span className="text-[12.5px] text-fg-3">Logged under your name.</span>
         </div>
       )}
+
+      <details className="group mt-2.5" data-testid="review-why">
+        <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[13px] text-fg-3 hover:text-fg-2 [&::-webkit-details-marker]:hidden">
+          <Chevron />
+          Why?
+        </summary>
+        <div className="mt-1.5 max-w-[80ch] space-y-1.5 pl-5 text-[13px] leading-relaxed text-fg-2">
+          <p>{why}</p>
+          {(uncertain?.reviewQuestion ?? held?.reason) && (
+            <p className="text-fg-3">{uncertain?.reviewQuestion ?? held?.reason}</p>
+          )}
+          {onDecide && (
+            <dl className="space-y-0.5">
+              <div>
+                <dt className="inline font-medium">Deny: </dt>
+                <dd className="inline text-fg-3">{outcomes.deny}</dd>
+              </div>
+              <div>
+                <dt className="inline font-medium">Allow: </dt>
+                <dd className="inline text-fg-3">{outcomes.allow}</dd>
+              </div>
+              <div>
+                <dt className="inline font-medium">Escalate: </dt>
+                <dd className="inline text-fg-3">{escalate}</dd>
+              </div>
+            </dl>
+          )}
+        </div>
+      </details>
     </div>
   );
 }
@@ -402,17 +358,11 @@ function InterventionSummary({ run }: { run: Run }) {
   if (!run.interventions.length || !lead) {
     return (
       <div className="border-t border-line px-3.5 py-3">
-        <div className="flex flex-wrap items-baseline gap-x-3">
-          <h2 className="flex items-center gap-2 text-[14px] font-semibold text-fg">
-            <Dot tone={STATUS_TONE[run.status]} live={run.status === 'running'} />
-            {STATUS_LABEL[run.status]}
-          </h2>
-          <p className="text-[13.5px] text-fg-3">
-            {run.status === 'running' ? 'Supervised, in progress' : 'No intervention was needed'}
-          </p>
-        </div>
-        <p className="mt-1.5 max-w-[86ch] text-[14px] leading-relaxed text-fg-2">
-          {narrateRun(run)}
+        <p className="flex items-center gap-2 text-[14px] font-medium text-fg">
+          <Dot tone={STATUS_TONE[run.status]} live={run.status === 'running'} />
+          {run.status === 'running'
+            ? 'Supervised, in progress.'
+            : 'Finished inside every limit. No intervention needed.'}
         </p>
       </div>
     );
@@ -469,71 +419,65 @@ function InterventionSummary({ run }: { run: Run }) {
     : cleared
     ? 'A human reviewed the hold and cleared the agent. The call still never executed.'
     : killed
-      ? 'Escalated to a human operator.'
+      ? 'The agent was stopped. Handed to a human operator.'
       : escalated
         ? `Failed ${run.attempts.length} supervised attempts. Escalated to a human operator.`
         : `Attempt ${run.attempts.length} passed. Output accepted.`;
 
+  // The tool the run turned on, when there was one: the first call the
+  // sandbox refused or held.
+  const tool = run.attempts.flatMap((a) => a.toolCalls).find((c) => c.blocked)?.name;
+
+  // Scannable first, explained on demand. The status is already in the run
+  // header, so this panel opens on what happened, not on the status again.
   return (
     <div className="border-t border-line px-3.5 py-3">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 className="flex items-center gap-2 text-[14px] font-semibold text-fg">
-          <Dot tone={tone} live={run.status === 'running'} />
-          {STATUS_LABEL[run.status]}
-        </h2>
-        <p className="text-[13.5px] text-fg-3">{lead.message}</p>
-      </div>
-      {/* The same events, told as a story. This is the line a first-time
-          viewer reads; the identifiers below are for everyone else. */}
-      <p className="mt-1.5 max-w-[86ch] text-[14px] leading-relaxed text-fg-2">
-        {narrateRun(run)}
+      <p className="flex items-center gap-2 text-[14px] font-medium leading-snug text-fg">
+        <Dot tone={tone} live={run.status === 'running'} />
+        {result}
       </p>
-      <div className="mt-2.5">
+      <div className="mt-2">
         <KeyValues
           items={[
-            {
-              label: 'Rule fired',
-              value: (
-                <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                  <span className="mono text-fg">{lead.rule}</span>
-                  <Badge tone={SEVERITY_TONE[lead.severity]}>{lead.severity}</Badge>
-                  {RULE_PLAIN[lead.rule] && (
-                    <span className="text-fg-3">{RULE_PLAIN[lead.rule]}</span>
-                  )}
-                </span>
-              ),
-            },
-            ...(decisive
-              ? [
-                  {
-                    label: 'Decision',
-                    value: (
-                      <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                        <span className="mono text-fg">{decisive.type}</span>
-                        {INTERVENTION_PLAIN[decisive.type] && (
-                          <span className="text-fg-3">
-                            {INTERVENTION_PLAIN[decisive.type]}
-                          </span>
-                        )}
-                      </span>
-                    ),
-                  },
-                ]
+            ...(tool
+              ? [{ label: 'Tool', value: <span className="mono text-fg">{tool}</span> }]
               : []),
             {
-              label: 'Result',
+              label: 'Rule',
               value: (
-                <span>
-                  {result}
-                  {/* Why there was or was not a retry is a policy reason the
-                      timeline cannot show, so it rides on the result. */}
-                  {recovery && <span className="text-fg-3"> {recovery}</span>}
+                <span
+                  className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5"
+                  title={RULE_PLAIN[lead.rule]}
+                >
+                  <span className="mono text-fg">{lead.rule}</span>
+                  <Badge tone={SEVERITY_TONE[lead.severity]}>{lead.severity}</Badge>
                 </span>
               ),
             },
           ]}
         />
       </div>
+      <details className="group mt-2" data-testid="summary-why">
+        <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[13px] text-fg-3 hover:text-fg-2 [&::-webkit-details-marker]:hidden">
+          <Chevron />
+          Why?
+        </summary>
+        <div className="mt-1.5 max-w-[80ch] space-y-1.5 pl-5 text-[13px] leading-relaxed text-fg-2">
+          <p>{narrateRun(run)}</p>
+          {RULE_PLAIN[lead.rule] && (
+            <p>
+              <span className="mono text-fg-3">{lead.rule}</span>: {RULE_PLAIN[lead.rule]}
+            </p>
+          )}
+          {decisive && INTERVENTION_PLAIN[decisive.type] && (
+            <p>
+              <span className="mono text-fg-3">{decisive.type}</span>:{' '}
+              {INTERVENTION_PLAIN[decisive.type]}
+            </p>
+          )}
+          {recovery && <p className="text-fg-3">{recovery}</p>}
+        </div>
+      </details>
     </div>
   );
 }

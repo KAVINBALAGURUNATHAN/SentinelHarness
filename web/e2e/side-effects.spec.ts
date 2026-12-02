@@ -61,8 +61,8 @@ test('an irreversible call pauses the run and Allow executes it once', async ({
 
   await page.goto(`/#/runs?run=${runId}`);
   await expect(page.getByText('Awaiting human review')).toBeVisible();
-  await expect(page.getByText(/irreversible call is held before it runs/i)).toBeVisible();
-  await expect(page.getByText(/the call runs exactly once/i)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /cannot be undone/i })).toBeVisible();
+  await expect(page.getByTestId('btn-review-allow')).toHaveAttribute('title', /runs once/i);
 
   await page.getByTestId('btn-review-allow').click();
   await expect
